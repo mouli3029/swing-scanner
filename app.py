@@ -18,6 +18,7 @@ from swing_scanner.pipeline import update_all
 from swing_scanner.plan import BUY_STOP, LIMIT, position_size
 from swing_scanner.scan import load_scan, run_scan, signal_dates
 from swing_scanner.setups import SETUPS, setups_in_label
+from swing_scanner.market import market_snapshot, mentioned_symbol, trending_news
 
 CHART_SESSIONS = 130  # about 6 months
 
@@ -205,6 +206,50 @@ def backtest_tab() -> None:
         st.line_chart(closed.set_index("exit_date")["r"].cumsum())
 
 
+def market_tab() -> None:
+    st.subheader("Market snapshot")
+    refresh = st.button("Refresh market data", type="primary", width="stretch")
+    if refresh:
+        st.session_state.pop("market_snapshot", None)
+        st.session_state.pop("market_news", None)
+    if "market_snapshot" not in st.session_state:
+        st.info("Click Refresh market data to load the latest quotes and headlines.")
+        return
+    with st.spinner("Loading market data…"):
+        if refresh:
+            st.session_state.market_snapshot = market_snapshot()
+        snapshot = st.session_state.market_snapshot
+    if snapshot["value"].notna().any():
+        cols = st.columns(3)
+        for i, row in snapshot.iterrows():
+            with cols[i % 3]:
+                if pd.isna(row["value"]):
+                    st.metric(row["name"], "Unavailable")
+                    continue
+                delta = f"{row['change_pct']:+.2f}%"
+                st.metric(row["name"], f"{row['value']:,.2f}", delta)
+                stamp = pd.Timestamp(row["timestamp"]).strftime("%d %b %Y %H:%M") if row["timestamp"] is not None else "last close"
+                st.caption(f"{stamp} · {'intraday' if row['live'] else 'previous close'}")
+    else:
+        st.warning("Market data is temporarily unavailable. Try Refresh market data again.")
+
+    st.subheader("Trending India-market news")
+    try:
+        if "market_news" not in st.session_state:
+            st.session_state.market_news = trending_news()
+        news = st.session_state.market_news
+        moves = {r["name"].upper(): r["change_pct"] for _, r in snapshot.iterrows() if pd.notna(r["change_pct"])}
+        for item in news:
+            symbol = mentioned_symbol(item["title"])
+            badge = ""
+            if symbol and symbol in moves:
+                badge = f"  `{moves[symbol]:+.2f}%`"
+            st.markdown(f"[{item['title']}]({item['link']}){badge}")
+            st.caption(f"{item['source']} · {item['published']}")
+    except Exception as err:
+        st.warning(f"News is temporarily unavailable: {err}")
+
+
 account, chosen, min_score = sidebar(cfg)
 st.title("Daily NSE scanner")
 v = cfg.volume_surge
@@ -222,10 +267,12 @@ if dates and not st.session_state.get("initial_scan_complete"):
             st.session_state.initial_scan_complete = True
         except Exception as err:
             st.warning(f"Automatic scan failed. Use 'Scan stored prices' to retry. {err}")
-tab_setups, tab_history, tab_backtest = st.tabs(["Daily scan", "Signal history", "Backtest"])
+tab_setups, tab_history, tab_backtest, tab_market = st.tabs(["Daily scan", "Signal history", "Backtest", "Market & news"])
 with tab_setups:
     setups_tab(dates, account, chosen, min_score)
 with tab_history:
     history_tab(signal_dates(cfg))
 with tab_backtest:
     backtest_tab()
+with tab_market:
+    market_tab()
