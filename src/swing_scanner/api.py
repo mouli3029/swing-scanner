@@ -19,7 +19,8 @@ from fastapi.responses import RedirectResponse
 
 from . import ledger
 from .config import load_config
-from .market import market_snapshot, trending_news
+from .market import headline_mentions_symbol, market_snapshot, trending_news
+from .equity_metadata import equity_metadata
 
 app = FastAPI(title="Swing Desk")
 cfg = load_config()
@@ -216,6 +217,16 @@ def portfolio(request: Request):
         raise HTTPException(502, "Kite is unavailable.") from exc
 
 
+
+@app.post("/api/portfolio/metadata")
+def portfolio_metadata(request: Request, payload: dict):
+    session(request)
+    symbols = payload.get("symbols")
+    if not isinstance(symbols, list) or len(symbols) > 100:
+        raise HTTPException(400, "Provide at most 100 symbols.")
+    return equity_metadata(symbols)
+
+
 def classify_headline(title: str) -> tuple[str, list[str]]:
     words = title.lower()
     positive = ["profit rises", "profit growth", "beats estimates", "upgrade", "buyback", "dividend", "wins order", "surge", "rallies"]
@@ -239,10 +250,13 @@ def portfolio_news(request: Request):
         raise HTTPException(503, "News provider unavailable") from exc
     items = []
     for item in headlines:
-        title = item["title"].lower()
+        title = item["title"]
+        suffix = " - " + item.get("source", "")
+        if item.get("source") and title.endswith(suffix):
+            title = title[:-len(suffix)]
         for holding in holdings:
             symbol = holding["tradingsymbol"]
-            if symbol.lower() in title:
+            if headline_mentions_symbol(title, symbol):
                 rating, events = classify_headline(item["title"])
                 items.append({**item, "symbol": symbol, "rating": rating, "events": events})
     return items

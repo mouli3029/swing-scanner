@@ -1,88 +1,152 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import Portfolio from './Portfolio';
+import { Badge, ExportButton, Heading, Metric, Table } from './components';
+import { number, percent, rupees, tone } from './data';
 import './style.css';
 
 const apiBase = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
 async function api(path, options = {}) {
-  const token = sessionStorage.getItem('kite_session');
-  const key = sessionStorage.getItem('desk_key');
+  const token = sessionStorage.getItem('kite_session'), key = sessionStorage.getItem('desk_key');
   const response = await fetch(apiBase + '/api' + path, { ...options, headers: {
-    'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(key ? { 'X-Desk-Key': key } : {}), ...options.headers
+    'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}),
+    ...(key ? { 'X-Desk-Key': key } : {}), ...options.headers
   }});
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.detail || 'Request failed');
+  let data;
+  try { data = await response.json(); } catch { throw new Error('The server returned an unreadable response.'); }
+  if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Request failed.');
   return data;
 }
-const number = v => v == null ? '—' : Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-function Table({ rows, columns }) {
-  return rows.length ? <div className="table-wrap"><table><thead><tr>{columns.map(([key, label]) => <th key={key}>{label}</th>)}</tr></thead><tbody>{rows.map((row, i) => <tr key={i}>{columns.map(([key]) => <td key={key}>{typeof row[key] === 'number' ? number(row[key]) : row[key] ?? '—'}</td>)}</tr>)}</tbody></table></div> : <p className="muted">No records yet.</p>;
+const planColumns = [
+  {key:'symbol',label:'Symbol',render:v => <strong>{v}</strong>},
+  ...[['entry','Entry'],['stop','Stop'],['target','Target']].map(([key,label]) => ({key,label,numeric:true,render:rupees})),
+  {key:'risk_pct',label:'Risk %',numeric:true,render:percent}, {key:'score',label:'Score',numeric:true,render:number}
+];
+const historyColumns = [{key:'date',label:'Session'}, ...planColumns, {key:'status',label:'Status',render:v => <Badge>{v}</Badge>},
+  {key:'exit_date',label:'Exit date'}, {key:'r',label:'Result (R)',numeric:true,render:number}];
+const pages = ['Overview','Daily scan','Backtest','Portfolio'];
+const icons = ['◫','⌕','▤','◉'];
+
+function RecordsView({ history = false, rows, onAction, busy, selected, setDay, scans }) {
+  const [query, setQuery] = useState(''), [status, setStatus] = useState('All');
+  const statuses = [...new Set(rows.map(r => r.status).filter(Boolean))].sort();
+  const filtered = rows.filter(r => String(r.symbol || '').toLowerCase().includes(query.toLowerCase().trim()) && (status === 'All' || r.status === status));
+  const cols = history ? historyColumns : planColumns;
+  return <>
+    <Heading eyebrow="Trade research" title={history ? 'Backtest outcomes' : 'Daily scan'} description={history ? 'Track outcomes across the last 20 saved sessions.' : 'Review saved setups and their planned entry, stop and target.'}>
+      <button className="primary" onClick={onAction} disabled={!!busy}>{history ? 'Refresh outcomes' : 'Update and scan'}</button>
+    </Heading>
+    <section className="panel">
+      <div className="section-head"><div><h2>{history ? 'Tracked signals' : 'Scan results'}</h2><p>{filtered.length} records</p></div><ExportButton rows={filtered} columns={cols} name={history ? 'signal-outcomes.csv' : 'scan-results.csv'} /></div>
+      <div className="filters">
+        {!history && scans.length > 0 && <label>Session<select value={selected?.date || ''} onChange={e => setDay(e.target.value)}>{scans.map(s => <option key={s.date}>{s.date}</option>)}</select></label>}
+        <label className="search">Symbol<input placeholder="Search symbol" value={query} onChange={e => setQuery(e.target.value)} /></label>
+        {history && <label>Status<select value={status} onChange={e => setStatus(e.target.value)}>{['All',...statuses].map(s => <option key={s}>{s}</option>)}</select></label>}
+      </div>
+      {!history && <p className="hint">Updating prices and scanning may take several minutes.</p>}
+      <Table rows={filtered} columns={cols} initialSort={history ? 'date' : 'score'} empty="No matching records." />
+    </section>
+  </>;
 }
-const planCols = [['symbol','Symbol'],['entry','Entry'],['stop','Stop'],['target','Target'],['risk_pct','Risk %'],['score','Score']];
+function Overview({ market, news }) {
+  return <>
+    <Heading eyebrow="Market workspace" title="Market overview" description="Latest available index quotes and market headlines." />
+    <section className="market-grid">{market.map(m => <article className="market-card" key={m.name}>
+      <div className="market-name">{m.name}</div><strong>{number(m.value)}</strong>
+      <Badge kind={tone(m.change_pct)}>{percent(m.change_pct)}</Badge>
+      <small>{m.timestamp ? new Date(m.timestamp).toLocaleString('en-IN', { timeZone:'Asia/Kolkata', dateStyle:'medium', timeStyle:'short' }) + ' IST' : 'Quote unavailable'}</small>
+    </article>)}</section>
+    <section className="panel"><div className="section-head"><div><h2>Market news</h2><p>Latest headlines from the market feed</p></div></div>
+      {news.length ? news.map((n,i) => <div className="headline" key={i}><a href={n.link} target="_blank" rel="noreferrer">{n.title}</a><small>{n.source} · {n.published}</small></div>) : <div className="empty">No headlines available.</div>}
+    </section>
+  </>;
+}
 function App() {
   const [access, setAccess] = useState(false), [password, setPassword] = useState('');
-  const [tab, setTab] = useState('Overview');
-  const [market, setMarket] = useState([]), [news, setNews] = useState([]), [scans, setScans] = useState([]), [history, setHistory] = useState([]), [portfolio, setPortfolio] = useState(null);
-  const [busy, setBusy] = useState(''), [error, setError] = useState(''), [day, setDay] = useState('');
-  const [portfolioNews, setPortfolioNews] = useState([]);
-  useEffect(() => { if (portfolio) api('/portfolio/news').then(setPortfolioNews).catch(() => {}); }, [portfolio]);
-  async function refresh() {
-    setBusy('Loading dashboard'); setError('');
-    const results = await Promise.allSettled([api('/market'), api('/news'), api('/scans'), api('/history')]);
-    [setMarket, setNews, setScans, setHistory].forEach((set, i) => { if (results[i].status === 'fulfilled') set(results[i].value); });
+  const [tab, setTab] = useState('Overview'), [market, setMarket] = useState([]), [news, setNews] = useState([]);
+  const [scans, setScans] = useState([]), [history, setHistory] = useState([]), [day, setDay] = useState('');
+  const [portfolio, setPortfolio] = useState(null), [portfolioError, setPortfolioError] = useState('');
+  const [metadata, setMetadata] = useState([]), [metadataLoading, setMetadataLoading] = useState(false), [metadataError, setMetadataError] = useState(false);
+  const [portfolioNews, setPortfolioNews] = useState([]), [newsError, setNewsError] = useState('');
+  const [busy, setBusy] = useState(''), [error, setError] = useState('');
+  const refresh = useCallback(async () => {
+    setBusy('Refreshing dashboard'); setError('');
+    const results = await Promise.allSettled([api('/market'),api('/news'),api('/scans'),api('/history')]);
+    [setMarket,setNews,setScans,setHistory].forEach((set,i) => { if (results[i].status === 'fulfilled') set(results[i].value); });
     const failures = results.filter(r => r.status === 'rejected');
     if (failures.length) setError(failures.map(r => r.reason.message).join(' · '));
     setBusy('');
-  }
-  useEffect(() => {
-    api('/access', { method: 'POST' }).then(() => setAccess(true)).catch(() => {});
   }, []);
+  const loadPortfolio = useCallback(async () => {
+    if (!sessionStorage.getItem('kite_session')) { setPortfolio(null); return; }
+    setPortfolioError(''); setMetadata([]); setMetadataError(false); setPortfolioNews([]); setNewsError('');
+    try {
+      const data = await api('/portfolio'); setPortfolio(data);
+      const symbols = [...new Set((data.holdings || []).map(h => h.tradingsymbol))].slice(0,100);
+      if (symbols.length) {
+        setMetadataLoading(true);
+        api('/portfolio/metadata', {method:'POST',body:JSON.stringify({symbols})})
+          .then(setMetadata).catch(() => setMetadataError(true)).finally(() => setMetadataLoading(false));
+      }
+      api('/portfolio/news').then(setPortfolioNews).catch(e => setNewsError(e.message));
+    } catch(e) { setPortfolioError(e.message); setPortfolio(null); }
+  }, []);
+  useEffect(() => { api('/access', {method:'POST'}).then(() => setAccess(true)).catch(() => {}); }, []);
   useEffect(() => {
     if (!access) return;
     async function initialize() {
       const code = new URLSearchParams(location.hash.slice(1)).get('kite_code');
       if (code) {
-        historyReplace();
+        window.history.replaceState(null, '', location.pathname + location.search);
         try {
-          const result = await api('/zerodha/exchange', { method: 'POST', body: JSON.stringify({ code }) });
-          sessionStorage.setItem('kite_session', result.session);
-        } catch (e) { setError(e.message); }
+          const result = await api('/zerodha/exchange', {method:'POST',body:JSON.stringify({code})});
+          sessionStorage.setItem('kite_session', result.session); setTab('Portfolio');
+        } catch(e) { setPortfolioError(e.message); }
       }
-      refresh(); api('/portfolio').then(setPortfolio).catch(() => {});
+      refresh(); loadPortfolio();
     }
     initialize();
-  }, [access]);
+  }, [access, refresh, loadPortfolio]);
   async function scan() {
     setBusy('Updating prices and scanning'); setError('');
     try {
-      const { job } = await api('/scan', { method: 'POST' });
-      while (true) { await pause(2500); const state = await api('/scan/' + job); if (state.status === 'error') throw new Error(state.message); if (state.status === 'done') break; }
+      const {job} = await api('/scan', {method:'POST'});
+      while (true) {
+        await pause(2500); const state = await api('/scan/' + job);
+        if (state.status === 'error') throw new Error(state.message);
+        if (state.status === 'done') break;
+      }
       setDay(''); const [s,h] = await Promise.all([api('/scans'),api('/history')]); setScans(s); setHistory(h);
-    } catch (e) { setError(e.message); } finally { setBusy(''); }
-  }
-  async function connect() {
-    window.location.assign(apiBase + '/api/zerodha/start');
+    } catch(e) { setError(e.message); } finally { setBusy(''); }
   }
   async function refreshOutcomes() {
     setBusy('Checking tracked prices'); setError('');
-    try { await api('/history/refresh', { method: 'POST' }); setHistory(await api('/history')); }
+    try { await api('/history/refresh', {method:'POST'}); setHistory(await api('/history')); }
     catch(e) { setError(e.message); } finally { setBusy(''); }
   }
   const selected = scans.find(s => s.date === day) || scans[0];
-  if (!access) return <main><h1>Swing Desk</h1><form className="panel" onSubmit={async e => {
+  if (!access) return <main className="login"><form className="panel" onSubmit={async e => {
     e.preventDefault(); sessionStorage.setItem('desk_key', password);
-    try { await api('/access', { method: 'POST' }); setAccess(true); setError(''); }
-    catch(err) { setError(err.message); }
-  }}><label>Dashboard password <input type="password" value={password} onChange={e => setPassword(e.target.value)} /></label><button className="primary">Open dashboard</button>{error && <p className="error">{error}</p>}</form></main>;
-  return <><header><div className="brand"><span className="logo">S</span><div>Swing Desk<small>Market workspace</small></div></div><button onClick={refresh} disabled={!!busy}>Refresh</button></header>
-    <main><nav>{['Overview','Daily scan','Backtest','Portfolio'].map(t => <button key={t} className={tab === t ? 'active' : ''} onClick={() => {setTab(t);setError('');}}>{t}</button>)}</nav>
-    {busy && <div className="notice">◌ {busy}…</div>}{error && <div className="error">{error}</div>}
-    {tab === 'Overview' && <><h1>Market overview</h1><p className="muted">Latest available quotes and market headlines</p><section className="cards">{market.map(m => <article key={m.name}><span>{m.name}</span><strong>{number(m.value)}</strong><b className={m.change_pct >= 0 ? 'positive' : 'negative'}>{m.change_pct == null ? 'Unavailable' : (m.change_pct > 0 ? '+' : '') + number(m.change_pct) + '%'}</b><small>{m.timestamp ? new Date(m.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'No quote'}</small></article>)}</section>
-      <h2>Market news</h2><div className="panel">{news.length ? news.map((n,i) => <div className="headline" key={i}><a href={n.link} target="_blank" rel="noreferrer">{n.title}</a><small>{n.source} · {n.published}</small></div>) : <p className="muted">No headlines available.</p>}</div></>}
-    {tab === 'Daily scan' && <><div className="heading"><h1>Daily scan</h1><button className="primary" onClick={scan} disabled={!!busy}>Update and scan</button></div><p className="muted">Price updates may take several minutes.</p><div className="panel">{selected && <label>Session <select value={selected.date} onChange={e => setDay(e.target.value)}>{scans.map(s => <option key={s.date}>{s.date}</option>)}</select></label>}<Table rows={selected?.signals || []} columns={planCols}/></div></>}
-    {tab === 'Backtest' && <><div className="heading"><h1>Recent signal outcomes</h1><button onClick={refreshOutcomes} disabled={!!busy}>Refresh outcomes</button></div><p className="muted">Rolling 20 saved trading sessions</p><div className="panel"><Table rows={history} columns={[[ 'date','Session'],...planCols,['status','Status'],['exit_date','Exit date'],['r','Result (R)']]}/></div></>}
-    {tab === 'Portfolio' && <><div className="heading"><h1>Zerodha portfolio</h1><button className="primary" onClick={connect}>Connect Kite</button></div><p className="muted">Read-only holdings and positions</p>{portfolio ? <><div className="panel"><h2>Holdings</h2><Table rows={portfolio.holdings} columns={[[ 'tradingsymbol','Symbol'],['quantity','Qty'],['average_price','Average'],['last_price','Last price'],['pnl','P&L']]}/></div><div className="panel"><h2>Positions</h2><Table rows={portfolio.positions?.net || []} columns={[[ 'tradingsymbol','Symbol'],['quantity','Qty'],['last_price','Last price'],['pnl','P&L']]}/></div><h2>Portfolio news</h2><div className="panel">{portfolioNews.length ? portfolioNews.map((n,i) => <div className="headline" key={i}><b>{n.symbol} </b><b className={n.rating.toLowerCase()}>{n.rating}</b> {n.events.map(e => <b className="neutral" key={e}>{e} </b>)}<div><a href={n.link} target="_blank" rel="noreferrer">{n.title}</a></div><small>{n.published}</small></div>) : <p className="muted">No matching headlines in the current market feed.</p>}<small>Ratings use headline keywords and may be inaccurate.</small></div></> : <div className="panel">Connect your Kite account to view holdings.</div>}</>}
-    </main></>;
+    try { await api('/access', {method:'POST'}); setAccess(true); setError(''); } catch(err) { setError(err.message); }
+  }}><div className="eyebrow">Market workspace</div><h1>Swing Desk</h1><p>Enter your dashboard password to continue.</p>
+    <label>Dashboard password<input type="password" value={password} onChange={e => setPassword(e.target.value)} /></label>
+    <button className="primary">Open dashboard</button>{error && <p className="error">{error}</p>}</form></main>;
+  return <div className="app-shell">
+    <aside className="sidebar"><div className="brand"><span className="logo">S</span><div>Swing Desk<small>Market workspace</small></div></div>
+      <div className="nav-label">Workspace</div><nav aria-label="Main navigation">{pages.map((p,i) => <button key={p} className={tab === p ? 'nav-item active' : 'nav-item'} aria-current={tab === p ? 'page' : undefined} onClick={() => {setTab(p);setError('');}}><span aria-hidden="true">{icons[i]}</span>{p}</button>)}</nav>
+      <div className="sidebar-foot">Read-only workspace</div>
+    </aside>
+    <div className="content"><div className="topbar"><span>Workspace <b>/</b> {tab}</span><button onClick={refresh} disabled={!!busy}>↻ Refresh data</button></div>
+      <main>{busy && <div role="status" className="notice">{busy}…</div>}{error && <div role="alert" className="error">{error}</div>}
+        {tab === 'Overview' && <Overview market={market} news={news} />}
+        {tab === 'Daily scan' && <RecordsView rows={selected?.signals || []} onAction={scan} busy={busy} selected={selected} setDay={setDay} scans={scans} />}
+        {tab === 'Backtest' && <RecordsView history rows={history} onAction={refreshOutcomes} busy={busy} />}
+        {tab === 'Portfolio' && <Portfolio portfolio={portfolio} metadata={metadata} metadataLoading={metadataLoading} metadataError={metadataError}
+          portfolioError={portfolioError} news={portfolioNews} newsError={newsError} reload={loadPortfolio}
+          connect={() => window.location.assign(apiBase + '/api/zerodha/start')} />}
+      </main>
+    </div>
+  </div>;
 }
-function historyReplace() { window.history.replaceState(null, '', location.pathname + location.search); }
 createRoot(document.getElementById('root')).render(<App/>);

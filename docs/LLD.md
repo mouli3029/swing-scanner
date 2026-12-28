@@ -690,3 +690,13 @@ from `to_numpy()` (see §17).
    `fetch_universe` always use the network; never call them in tests. `load_universe` and
    `fetch_bhavcopy` are safe only when their cache file already exists in `cfg.data_dir`.
 10. **`data/` is generated.** Don't edit it by hand or commit it. Delete a subfolder to rebuild it.
+
+## Dashboard API and React portfolio
+
+| Function or route | Does |
+|---|---|
+| `equity_metadata(symbols)` | Looks up up to 100 NSE symbols using Yahoo Finance, with an in-memory cache. Missing values remain unknown. |
+| `cap_band(cap_cr)` | Returns indicative fixed bands of large ≥ ₹20,000 cr, mid ≥ ₹5,000 cr and small below that. These are not AMFI rank classifications. |
+| `POST /api/portfolio/metadata` | Requires a Kite session and returns display metadata separately from holdings. |
+| `headline_mentions_symbol(title, symbol)` | Matches a complete uppercase ticker or a known company name. It excludes ticker substrings in ordinary words. |
+| React `enrichHoldings`, `filterHoldings`, `sortRows` | Calculate holdings value, return and weight, and support the portfolio filters and sortable tables. |
