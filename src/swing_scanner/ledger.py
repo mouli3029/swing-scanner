@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from contextlib import closing
 from dataclasses import replace
@@ -18,24 +19,58 @@ from .pipeline import update_all
 from .scan import ScanResult, load_scan, run_scan, signal_dates
 
 
-def connect(cfg: Config) -> sqlite3.Connection:
-    cfg.data_dir.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(cfg.data_dir / "desk.sqlite3", timeout=30)
-    db.executescript("""
-        CREATE TABLE IF NOT EXISTS scans (day TEXT PRIMARY KEY, meta TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS plans (
-            day TEXT NOT NULL, symbol TEXT NOT NULL, plan TEXT NOT NULL, outcome TEXT,
-            PRIMARY KEY(day, symbol));
-    """)
+class PostgresConnection:
+    """Keep the ledger's parameterized SQL portable across both drivers."""
+
+    def __init__(self, url: str):
+        import psycopg
+        self.connection = psycopg.connect(url, connect_timeout=15)
+
+    def execute(self, sql, params=()):
+        return self.connection.execute(sql.replace("?", "%s"), params)
+
+    def executemany(self, sql, params):
+        with self.connection.cursor() as cursor:
+            cursor.executemany(sql.replace("?", "%s"), params)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        if exc_type:
+            self.connection.rollback()
+        else:
+            self.connection.commit()
+
+    def commit(self):
+        self.connection.commit()
+
+    def close(self):
+        self.connection.close()
+
+
+def connect(cfg: Config):
+    url = os.getenv("DATABASE_URL", "")
+    if url:
+        if not url.startswith(("postgresql://", "postgres://")):
+            raise ValueError("DATABASE_URL must be a PostgreSQL connection URL")
+        db = PostgresConnection(url)
+    else:
+        cfg.data_dir.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(cfg.data_dir / "desk.sqlite3", timeout=30)
+    db.execute("CREATE TABLE IF NOT EXISTS scans (day TEXT PRIMARY KEY, meta TEXT NOT NULL)")
+    db.execute("CREATE TABLE IF NOT EXISTS plans (day TEXT NOT NULL, symbol TEXT NOT NULL, "
+               "plan TEXT NOT NULL, outcome TEXT, PRIMARY KEY(day, symbol))")
+    db.commit()
     # Import existing saved plans once when moving from CSV storage. Leave the
     # original files untouched so the migration is recoverable.
     if not db.execute("SELECT 1 FROM scans LIMIT 1").fetchone():
         with db:
             for day in signal_dates(cfg)[:cfg.data.scan_retention_sessions]:
                 meta, frame = load_scan(cfg, day)
-                db.execute("INSERT OR REPLACE INTO scans VALUES (?, ?)", (day, json.dumps(meta)))
+                db.execute("INSERT INTO scans VALUES (?, ?) ON CONFLICT(day) DO NOTHING", (day, json.dumps(meta)))
                 for plan in json.loads(frame.to_json(orient="records", date_format="iso")):
-                    db.execute("INSERT OR REPLACE INTO plans VALUES (?, ?, ?, NULL)",
+                    db.execute("INSERT INTO plans VALUES (?, ?, ?, NULL) ON CONFLICT(day, symbol) DO NOTHING",
                                (day, plan["symbol"], json.dumps(plan)))
     return db
 
@@ -44,7 +79,7 @@ def save_result(cfg: Config, result: ScanResult) -> None:
     day = result.date.date().isoformat()
     meta = {"date": day, "market_uptrend": result.market_uptrend, "scanned": result.scanned, "stale": result.stale}
     with closing(connect(cfg)) as db, db:
-        db.execute("INSERT OR REPLACE INTO scans VALUES (?, ?)", (day, json.dumps(meta)))
+        db.execute("INSERT INTO scans VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET meta = excluded.meta", (day, json.dumps(meta)))
         # A repeat scan preserves outcomes for unchanged plans.
         prior = dict(db.execute("SELECT symbol, outcome FROM plans WHERE day = ?", (day,)))
         db.execute("DELETE FROM plans WHERE day = ?", (day,))
@@ -55,7 +90,7 @@ def save_result(cfg: Config, result: ScanResult) -> None:
                 old_plan, old_outcome = json.loads(old)
                 old = json.dumps([plan, old_outcome]) if old_plan == plan else None
             db.execute("INSERT INTO plans VALUES (?, ?, ?, ?)", (day, symbol, json.dumps(plan), old))
-        expired = [r[0] for r in db.execute("SELECT day FROM scans ORDER BY day DESC LIMIT -1 OFFSET ?", (cfg.data.scan_retention_sessions,))]
+        expired = [r[0] for r in db.execute("SELECT day FROM scans ORDER BY day DESC",).fetchall()][cfg.data.scan_retention_sessions:]
         db.executemany("DELETE FROM plans WHERE day = ?", [(d,) for d in expired])
         db.executemany("DELETE FROM scans WHERE day = ?", [(d,) for d in expired])
 
@@ -90,7 +125,10 @@ def temporary_scan(cfg: Config) -> str:
 
 def refresh_outcomes(cfg: Config) -> int:
     with closing(connect(cfg)) as db:
-        rows = db.execute("SELECT day, symbol, plan FROM plans WHERE outcome IS NULL OR json_extract(outcome, '$[1].status') NOT IN ('target','stop','time','not_triggered','skipped_gap')").fetchall()
+        candidates = db.execute("SELECT day, symbol, plan, outcome FROM plans").fetchall()
+    final = {"target", "stop", "time", "not_triggered", "skipped_gap"}
+    rows = [(day, symbol, plan) for day, symbol, plan, outcome in candidates
+            if not outcome or json.loads(outcome)[1]["status"] not in final]
     if not rows:
         return 0
     start = datetime.fromisoformat(min(day for day, _, _ in rows)).replace(tzinfo=IST) - timedelta(days=1)

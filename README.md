@@ -33,6 +33,18 @@ The database keeps the latest 20 scan sessions. **Backtest → Refresh outcomes*
 
 Set `SWING_DATA_DIR` to a persistent volume directory on the host. SQLite files on an ephemeral filesystem disappear on restart. Existing CSV scan plans are imported when the database is first opened, and the original files are left in place.
 
+### Neon PostgreSQL
+
+Create a project at [Neon](https://console.neon.tech/), then copy its PostgreSQL connection string from the Connect dialog. Set `DATABASE_URL` in the Render or Railway service's secret environment variables. Use the URL supplied by Neon with SSL enabled. The dashboard automatically uses PostgreSQL when this variable is set and uses local SQLite when it is absent. Never commit the connection string.
+
+To copy an existing local SQLite ledger, set `DATABASE_URL` securely in your local environment and run the following from the project root.
+
+```sh
+uv run python -m swing_scanner.migrate_ledger data/desk.sqlite3
+```
+
+The import preserves existing destination rows and leaves the source file untouched. PostgreSQL stores only scan plans and outcomes. Temporary price downloads still use local scratch space during each scan.
+
 ## CLI and historical research
 
 Install Git and [uv](https://docs.astral.sh/uv/). With access to this private repository, run the following commands. If you already have a checkout, start with `uv sync` in the project root.
