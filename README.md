@@ -17,13 +17,35 @@ uv run swing backtest
 uv run streamlit run app.py
 ```
 
-Open [localhost:8501](http://localhost:8501). **Setups** shows the latest scan, **Signal history** tracks saved signals, and **Backtest** shows the last simulation. Press Ctrl+C to stop the dashboard.
+### Host the scanner
+
+GitHub Pages is static hosting and cannot run this Python scanner or download
+market data. The supported hosted option is Streamlit Community Cloud.
+
+1. Open [share.streamlit.io](https://share.streamlit.io) and sign in with the
+   GitHub account that owns `mouli3029/swing-scanner`.
+2. Create an app from the private repository, branch `main`, with main file
+   `app.py`.
+3. Deploy. Streamlit installs the dependencies from `requirements.txt`.
+
+When stored price data is present, opening the page runs one fresh scan and
+shows a loader while it works. A new hosted instance has no generated `data/`
+folder because that folder is intentionally excluded from Git. Use **Update
+prices and scan** once after the first deployment to download the initial price
+history. Subsequent page opens scan the stored history. Hosted instances can
+restart, so treat generated data as a cache rather than permanent storage.
+
+Open [localhost:8501](http://localhost:8501). **Daily scan** shows the latest scan, **Signal history** tracks saved signals, and **Backtest** shows the last simulation. Press Ctrl+C to stop the dashboard.
 
 The first daily run downloads up to ten years of prices from Yahoo Finance and fills recent gaps from NSE daily reports. Allow several minutes and an internet connection. Generated files stay in `data/` on your machine.
 
 ## Daily use
 
-Run `uv run swing daily` after 18:00 IST or select **Update data and scan** in the sidebar. Each scan saves only the latest session. Running it again for the same session replaces that scan.
+On macOS, double-click `Daily Scanner.command` after setup to open [the daily page](http://127.0.0.1:8517). Keep its Terminal window open while using the app. Press Ctrl+C there to stop it.
+
+Select **Update prices and scan** after 18:00 IST to run the same workflow as `uv run swing daily`. Check the trading session and skipped count before using the list. **Scan stored prices** reapplies the current settings to cached prices. Use the sidebar to change position sizing or filters and **Download trade plans** to save the visible rows as CSV.
+
+Each scan saves only the latest session. Running it again for the same session replaces that scan.
 
 | Command | Purpose |
 |---|---|
@@ -57,9 +79,9 @@ All conditions must hold at the close. The default universe starts at ₹1,000 c
 | Breakout | Close above the previous 52-week high |
 | Volatility | 14-session average true range (ATR) ≤ 6% of the close |
 
-The limit entry is 3% below the signal close and expires after five trading sessions. The stop is 2 ATR below entry and the target is 1.5 ATR above entry. The time exit is the close of the 20th session including the fill day. The default ₹2,00,000 account risks 1% per trade, with a 25% position cap.
+The limit entry is 6% below the signal close and expires after five trading sessions. Every setup uses a stop 2.5% below planned entry (rounded down to a tick) and the target is 1.4 ATR above entry. The time exit is the close of the 20th session including the fill day. The default ₹2,00,000 account budgets up to 1% risk per trade, with a 25% position cap.
 
-The historical simulation through 11 December 2026 produced **1,690 closed trades, 65.3% wins and +0.141R per trade** after costs. R measures the result in units of trade risk. Both historical periods informed strategy selection. See the [formula and assumptions](docs/FORMULA.md) for calculation details.
+The historical simulation through 11 December 2026 produced **964 closed trades, 34.3% wins and +0.158R per trade** after costs. R measures the result in units of trade risk. Both historical periods informed strategy selection. See the [formula and assumptions](docs/FORMULA.md) for calculation details.
 
 Prices are rounded to NSE's tick size for the price band (₹0.01 below ₹250, ₹0.05 to ₹1,000,
 ₹0.10 to ₹5,000, and so on), so they can be typed into Kite.

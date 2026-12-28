@@ -53,31 +53,32 @@ class TradePlan:
     max_hold_days: int = 20  # exit at the close after this many sessions in the trade
 
 
+def _fixed_stop(entry: float, plan: Plan) -> float:
+    return round_to_tick(entry * (1 - plan.stop_loss_pct / 100), "down")
+
+
 def make_plan(high: float, low: float, atr: float, plan: Plan, max_hold_days: int = 20) -> TradePlan | None:
-    """Buy-stop above the signal day's high, stop below its low (capped by ATR), target at N × risk."""
+    """Buy-stop above the signal day's high, fixed percentage stop, target at N × risk."""
     if not all(map(math.isfinite, (high, low, atr))) or atr <= 0:
         return None
     entry = round_to_tick(high * (1 + plan.entry_buffer_pct / 100), "up")
-    stop = round_to_tick(low * (1 - plan.stop_buffer_pct / 100), "down")
-    capped = entry - stop > plan.max_stop_atr * atr
-    if capped:
-        stop = round_to_tick(entry - plan.max_stop_atr * atr, "down")
+    stop = _fixed_stop(entry, plan)
     risk = round(entry - stop, 2)
     if risk <= 0 or stop <= 0:
         return None
     target = round_to_tick(entry + plan.target_r * risk, "nearest")
     return TradePlan(
-        entry, stop, target, risk, round(100 * risk / entry, 2), capped,
+        entry, stop, target, risk, round(100 * risk / entry, 2), False,
         BUY_STOP, plan.valid_sessions, max_hold_days,
     )  # fmt: skip
 
 
-def make_pullback_plan(close: float, atr: float, vs: VolumeSurge) -> TradePlan | None:
-    """Limit buy `pullback_pct` below the signal day's close; stop and target in ATR(14) from the entry."""
+def make_pullback_plan(close: float, atr: float, vs: VolumeSurge, plan: Plan = Plan()) -> TradePlan | None:
+    """Limit buy `pullback_pct` below the signal day's close; fixed percentage stop and ATR target."""
     if not all(map(math.isfinite, (close, atr))) or atr <= 0:
         return None
     entry = round_to_tick(close * (1 - vs.pullback_pct / 100), "down")
-    stop = round_to_tick(entry - vs.stop_atr * atr, "down")
+    stop = _fixed_stop(entry, plan)
     risk = round(entry - stop, 2)
     if risk <= 0 or stop <= 0:
         return None
@@ -91,7 +92,7 @@ def make_pullback_plan(close: float, atr: float, vs: VolumeSurge) -> TradePlan |
 def plan_for(setup: str, high: float, low: float, close: float, atr: float, cfg: Config) -> TradePlan | None:
     """The trade plan for a signal bar, chosen by the stock's primary setup."""
     if setup == VOLUME_SURGE:
-        return make_pullback_plan(close, atr, cfg.volume_surge)
+        return make_pullback_plan(close, atr, cfg.volume_surge, cfg.plan)
     return make_plan(high, low, atr, cfg.plan, cfg.backtest.max_hold_days)
 
 

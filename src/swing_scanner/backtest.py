@@ -90,8 +90,10 @@ def simulate_trade(
     return Outcome("open", fill_i, None, fill, last, (last - fill) / risk)
 
 
-def _cost_r(fill: float, stop: float, cfg: Config) -> float:
-    return fill * cfg.backtest.round_trip_cost_pct / 100 / (fill - stop)
+def _cost_r(fill: float, stop: float, planned_risk: float, cfg: Config) -> float:
+    # Immediate gap exits have zero gross P&L and no positive fill-to-stop distance.
+    risk = fill - stop if fill > stop else planned_risk
+    return fill * cfg.backtest.round_trip_cost_pct / 100 / risk
 
 
 def backtest_symbol(symbol: str, f: pd.DataFrame, cfg: Config, start: pd.Timestamp | None = None) -> list[dict]:
@@ -134,7 +136,7 @@ def backtest_symbol(symbol: str, f: pd.DataFrame, cfg: Config, start: pd.Timesta
             "exit_date": dates[i + 1 + out.exit_offset] if out.exit_offset is not None else pd.NaT,
             "bars_held": out.exit_offset - out.fill_offset + 1 if out.exit_offset is not None else None,
             "r_gross": out.r,
-            "r": out.r - _cost_r(out.fill, plan.stop, cfg) if out.r is not None else None,
+            "r": out.r - _cost_r(out.fill, plan.stop, plan.risk_per_share, cfg) if out.r is not None else None,
         }
         trades.append(trade)
         if out.status in FILLED:

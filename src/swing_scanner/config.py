@@ -59,7 +59,7 @@ class VolumeSurge:
     require_52w_high: bool = True  # close above the previous 52-week high; false: previous `breakout.lookback` high
     pullback_pct: float = 3  # limit buy this far below the signal day's close
     valid_sessions: int = 5  # cancel the limit order if not filled within this many sessions
-    stop_atr: float = 2.0  # stop = entry - stop_atr × ATR(14) of the signal day
+    stop_atr: float = 2.0  # legacy config compatibility only
     target_atr: float = 1.5  # target = entry + target_atr × ATR(14)
     max_hold_days: int = 20  # exit at the close after this many sessions
     max_atr_pct: float = 6  # ATR(14) as a percentage of close
@@ -94,10 +94,11 @@ class Candles:
 @dataclass(frozen=True)
 class Plan:
     entry_buffer_pct: float = 0.1
-    stop_buffer_pct: float = 0.1
-    max_stop_atr: float = 1.5
+    stop_buffer_pct: float = 0.1  # legacy config compatibility only
+    max_stop_atr: float = 1.5  # legacy config compatibility only
     target_r: float = 2.0
     valid_sessions: int = 2
+    stop_loss_pct: float = 2.5  # below planned entry for every setup
 
 
 @dataclass(frozen=True)
@@ -151,6 +152,9 @@ def parse_config(raw: dict[str, Any], data_dir: Path) -> Config:
     sections = {name: _build_section(name, cls, raw.get(name, {})) for name, cls in _SECTIONS.items()}
     if sections["universe"].source not in UNIVERSE_SOURCES:
         raise ValueError(f"universe.source must be one of: {', '.join(UNIVERSE_SOURCES)}")
+    stop_pct = sections["plan"].stop_loss_pct
+    if type(stop_pct) not in (int, float) or not 0 < stop_pct < 100:
+        raise ValueError("plan.stop_loss_pct must be between 0 and 100 exclusive")
     volume_lookback = sections["volume_surge"].volume_lookback
     if type(volume_lookback) is not int or volume_lookback < 1:
         raise ValueError("volume_surge.volume_lookback must be a positive integer")

@@ -165,3 +165,15 @@ def test_summarize_stats():
     assert all_row["avg_r"] == 0.5
     assert all_row["profit_factor"] == 2.0
     assert all_row["max_drawdown_r"] == 2.0
+
+
+@pytest.mark.parametrize("opening", [153.21, 150.0])
+def test_fixed_stop_gap_charges_costs_on_planned_risk(default_cfg, opening):
+    prices = breakout_series(breakout_volume=6e6)
+    signal_day = prices.index[-1]
+    prices.loc[signal_day + pd.offsets.BDay()] = [opening, opening + 1, opening - 1, opening, 1e6]
+    f = build_features({"BRK": prices}, flat_index(prices), default_cfg)["BRK"]
+    trade, = backtest_symbol("BRK", f, default_cfg, start=signal_day)
+    assert (trade["entry"], trade["stop"], trade["status"]) == (157.14, 153.21, "stop")
+    assert trade["r_gross"] == 0
+    assert trade["r"] == pytest.approx(-opening * 0.0025 / 3.93)

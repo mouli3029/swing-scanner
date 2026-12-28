@@ -23,9 +23,9 @@ Trade plan:
 
 | | Rule |
 |---|---|
-| Entry | Limit buy at close × 0.97 (3% below the signal day's close). If it hasn't filled within 5 sessions, cancel it and skip the trade |
-| Stop | entry − 2 × ATR(14), using the signal day's ATR |
-| Target | entry + 1.5 × ATR(14), so a win is 0.75 of the risk |
+| Entry | Limit buy at close × 0.94 (6% below the signal day's close). If it hasn't filled within 5 sessions, cancel it and skip the trade |
+| Stop | entry × 0.975, rounded down to a tick |
+| Target | entry + 1.4 × ATR(14) using the signal day’s ATR |
 | Time exit | Sell at the close of the 20th session in the trade if neither has been hit |
 | Size | Risk 1% of capital: qty = capital × 1% ÷ (entry − stop), at most 25% of capital in one stock |
 
@@ -39,13 +39,13 @@ signal = close > SMA200  and  EMA50 > SMA200  and  close >= 50  and  mean20(clos
          and (close − low) / (high − low) >= 0.70
          and close  >  max(high of the previous 252 sessions)
 
-entry  = close × 0.97            limit buy, cancel after 5 sessions
-stop   = entry − 2.0 × ATR14
-target = entry + 1.5 × ATR14
+entry  = close × 0.94            limit buy, cancel after 5 sessions
+stop   = entry × 0.975
+target = entry + 1.4 × ATR14
 exit   = stop, target, or the close of session 20
 ```
 
-The fill session counts as session one. The scanner uses the signal-day ATR for both exits.
+The fill session counts as session one. The stop uses the planned entry across all setups. Actual fills and gaps can change the realised loss.
 The package rounds prices to the applicable tick and rounds the share count down.
 
 ## Backtest results
@@ -55,9 +55,24 @@ The package backtest used the same rules as the scanner and a 0.25% round-trip c
 
 | Signal period | Closed trades | Win rate | Average R | Profit factor | Total R | Max drawdown |
 |---|---:|---:|---:|---:|---:|---:|
-| 2017–2022 | 659 | 65.9% | +0.152 | 1.47 | 100.3 | 18.6R |
-| 2023–11 Dec 2026 | 1,031 | 65.0% | +0.134 | 1.40 | 138.1 | 18.9R |
-| All | 1,690 | 65.3% | +0.141 | 1.42 | 238.4 | 18.6R |
+| 2017–2022 | 398 | 36.4% | +0.264 | 1.37 | 105.2 | 17.2R |
+| 2023–11 Dec 2026 | 566 | 32.9% | +0.084 | 1.11 | 47.5 | 48.7R |
+| All | 964 | 34.3% | +0.158 | 1.22 | 152.7 | 48.7R |
+
+With the stop fixed at 2.5%, the previous 3% entry dip and 1.5 ATR target produced 1,715 closed
+trades, 32.1% wins, +0.074R per trade, 127.6R total and 108R drawdown. The comparison covered
+10 dips (1–10%) and 21 targets (11 ATR multiples and 10 percentages), followed by 33 combinations
+around 5.5–6.5% dips. All variants retained the five-session entry window and 20-session time exit.
+
+The 6% dip and 1.4 ATR target improved win rate and average R in both periods versus the previous
+plan. The fill rate dropped from 67.0% to 36.9%. A 1.25 ATR target at the same dip won 36.8% overall
+but averaged only +0.035R in the later period. A 2 ATR target averaged +0.220R overall but won 27.8%.
+The chosen settings balance win rate, average R and drawdown. No tested combination with at least
+50% wins earned a positive mean percentage return after costs over the full period.
+
+The earlier 2 ATR stop produced 1,690 closed trades, 65.3% wins and +0.141R per trade.
+The fixed stop run also corrects the cost calculation for immediate exits on fills at or below
+the stop. Those trades incur fees measured against planned risk.
 
 Both periods informed selection. The simulator uses today's stocks for past years and treats each
 stock independently. Drawdown sums trades by exit date and ignores overlapping capital requirements.
@@ -242,11 +257,13 @@ min_gain_pct = 6
 max_atr_pct = 6
 close_in_top_pct = 30
 require_52w_high = true
-pullback_pct = 3
+pullback_pct = 6
 valid_sessions = 5
-stop_atr = 2.0
-target_atr = 1.5
+target_atr = 1.4
 max_hold_days = 20
+
+[plan]
+stop_loss_pct = 2.5
 ```
 
 The old setups keep their own plan (`[plan]`, plus `[backtest] max_hold_days`). When a stock matches

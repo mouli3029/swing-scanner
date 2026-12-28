@@ -1,6 +1,6 @@
 # Volume surge formula research
 
-**The Balanced column is now the active configuration.** Throughout this historical study, “Current” refers to the earlier 5% gain, 15-session baseline.
+**This study predates the [fixed 2.5% stop](FORMULA.md).** Throughout this historical study, “Current” refers to the earlier 5% gain, 15-session baseline.
 
 Research using the stored prices for 1,512 NSE stocks in the market-cap universe, through 11 December
 2026. The current strategy uses a 40-session volume average and a 5× trigger.

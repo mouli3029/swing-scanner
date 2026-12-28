@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import datetime
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -11,7 +12,7 @@ from plotly.subplots import make_subplots
 
 from swing_scanner.backtest import CLOSED, FILLED, backtest_dir, track_saved_signals
 from swing_scanner.config import Account, Config, load_config
-from swing_scanner.data import load_prices
+from swing_scanner.data import IST, load_prices
 from swing_scanner.features import add_indicators
 from swing_scanner.pipeline import update_all
 from swing_scanner.plan import BUY_STOP, LIMIT, position_size
@@ -20,7 +21,7 @@ from swing_scanner.setups import SETUPS, setups_in_label
 
 CHART_SESSIONS = 130  # about 6 months
 
-st.set_page_config(page_title="Swing scanner", layout="wide")
+st.set_page_config(page_title="Daily NSE scanner", layout="wide", initial_sidebar_state="collapsed")
 cfg = load_config()
 
 
@@ -41,17 +42,6 @@ def sidebar(cfg: Config) -> tuple[Account, list[str], float]:
         st.header("Filters")
         setups = st.multiselect("Setups", SETUPS, default=list(SETUPS))
         min_score = st.slider("Minimum score", 0, 100, 0)
-        st.divider()
-        if st.button("Update data and scan", type="primary", width="stretch"):
-            with st.spinner("Downloading prices and scanning. The first run downloads full history and takes several minutes."):
-                try:
-                    update_all(cfg)
-                    run_scan(cfg)
-                except Exception as err:  # show any download or scan failure in the UI
-                    st.error(f"Update failed: {err}")
-                    st.stop()
-            st.rerun()
-        st.caption("Data: Yahoo Finance daily candles, adjusted for splits and dividends. Not financial advice.")
     account = replace(cfg.account, capital=capital, risk_per_trade_pct=risk, max_position_pct=max_pos)
     return account, setups, float(min_score)
 
@@ -85,25 +75,44 @@ def price_chart(symbol: str, entry: float, stop: float, target: float) -> None:
 
 
 def setups_tab(dates: list[str], account: Account, chosen: list[str], min_score: float) -> None:
+    refresh, rescan, date_picker = st.columns([2, 2, 2], vertical_alignment="bottom")
+    update = refresh.button("Update prices and scan", type="primary", icon=":material/refresh:", width="stretch")
+    stored = rescan.button("Scan stored prices", width="stretch")
+    if update or stored:
+        try:
+            if update:
+                with st.spinner("Updating prices from Yahoo Finance and NSE…"):
+                    report, _ = update_all(cfg)
+                if report.failed:
+                    st.warning(f"Yahoo downloads failed for {len(report.failed)} symbols. Check the session date and skipped count.")
+            with st.spinner("Checking each stock and saving the scan…"):
+                result = run_scan(cfg)
+            dates = signal_dates(cfg)
+            st.session_state.scan_day = result.date.date().isoformat()
+            st.success(f"Scan saved for {result.date:%d %b %Y}.")
+        except Exception as err:
+            st.error(f"Scan failed. {err}")
     if not dates:
-        st.info("No scan yet. Click **Update data and scan** in the sidebar, or run `uv run swing daily`.")
+        st.info("Select Update prices and scan to download the first price history. This can take several minutes.")
         return
-    day = st.selectbox("Scan date", dates, index=0)
+    day = date_picker.selectbox("Trading session", dates, key="scan_day")
     meta, signals = load_scan(cfg, day)
-
-    if meta.get("market_uptrend") is False:
-        st.warning("Nifty is below its 50-day average. Breakouts fail more often in a weak market; consider smaller size or skipping.")
-    elif meta.get("market_uptrend") is True:
-        st.success("Nifty is above its 50-day average.")
-    st.caption(
-        f"Scanned {meta.get('scanned', '?')} stocks after the {day} close. **Limit**: buy if the price dips to the "
-        "entry. **Buy-stop**: buy if it rises to the entry. Cancel the order if it hasn't filled within "
-        "*Valid* sessions. Once filled, sell at the stop or the target, or at the close after *Exit after* sessions."
-    )
-
+    if day != dates[0]:
+        st.info(f"Viewing a saved scan. The latest saved session is {dates[0]}.")
+    elif day < datetime.now(IST).date().isoformat():
+        st.info(f"Latest saved session is {day}. Refresh after the market closes. Weekends and holidays show the previous session.")
     wanted = set(chosen)
-    signals = signals[signals["setups"].map(lambda label: bool(setups_in_label(label) & wanted))]
-    signals = signals[signals["score"] >= min_score].copy()
+    signals = signals.loc[signals["setups"].map(lambda label: bool(setups_in_label(label) & wanted)).astype(bool)]
+    signals = signals.loc[signals["score"] >= min_score].copy()
+    trend = {True: "Above", False: "Below"}.get(meta.get("market_uptrend"), "—")
+    metrics = st.columns(4)
+    metrics[0].metric("Stocks scanned", f"{meta['scanned']:,}" if "scanned" in meta else "—")
+    metrics[1].metric("Matching setups", len(signals))
+    metrics[2].metric("Skipped", len(meta.get("stale", [])))
+    metrics[3].metric("Nifty vs 50-day SMA", trend)
+    if meta.get("stale"):
+        with st.expander("Stocks missing this session"):
+            st.write(", ".join(meta["stale"]))
     if signals.empty:
         st.info(f"No setups for {day} with the current filters.")
         return
@@ -116,13 +125,15 @@ def setups_tab(dates: list[str], account: Account, chosen: list[str], min_score:
     lookbacks = signals["volume_lookback"].dropna().unique()
     volume_label = f"Vol × {int(lookbacks[0])}d" if len(lookbacks) == 1 else "Vol × avg"
 
-    st.subheader(f"{len(signals)} setups")
+    signals["target_pct"] = 100 * (signals["target"] / signals["entry"] - 1)
+    st.subheader("Trade plans")
+    st.caption("Prices in ₹. Target and risk percentages use planned entry. Validity and holding limits count trading sessions.")
     st.dataframe(
         signals,
         hide_index=True,
         column_order=[
-            "symbol", "setups", "score", "close", "entry_type", "entry", "stop", "target", "risk_pct",
-            "valid_sessions", "max_hold_days", "qty", "position_value", "max_loss", "gain_pct", "vol_ratio_surge",
+            "symbol", "close", "entry", "stop", "target", "target_pct", "risk_pct", "qty", "position_value",
+            "max_loss", "score", "entry_type", "valid_sessions", "max_hold_days", "gain_pct", "vol_ratio_surge", "setups",
             "rs_rank", "mcap_cr", "industry",
         ],
         column_config={
@@ -138,10 +149,11 @@ def setups_tab(dates: list[str], account: Account, chosen: list[str], min_score:
             "vol_ratio_surge": st.column_config.NumberColumn(volume_label, format="%.1f"),
             "stop": st.column_config.NumberColumn("Stop", format="%.2f"),
             "target": st.column_config.NumberColumn("Target", format="%.2f"),
+            "target_pct": st.column_config.NumberColumn("Target %", format="%.2f"),
             "risk_pct": st.column_config.NumberColumn("Risk %", format="%.2f"),
             "qty": st.column_config.NumberColumn("Qty", format="%d"),
             "position_value": st.column_config.NumberColumn("Value ₹", format="%.0f"),
-            "max_loss": st.column_config.NumberColumn("Max loss ₹", format="%.0f"),
+            "max_loss": st.column_config.NumberColumn("Planned risk ₹", format="%.0f"),
             "rs_rank": st.column_config.NumberColumn("RS rank", format="%.2f"),
             "mcap_cr": st.column_config.NumberColumn("Mcap ₹ Cr", format="%.0f"),
             "industry": "Industry",
@@ -150,6 +162,8 @@ def setups_tab(dates: list[str], account: Account, chosen: list[str], min_score:
     if (signals["qty"] == 0).any():
         st.caption("Qty 0 means one share costs more than the max position size allows.")
 
+    st.download_button("Download trade plans", signals.to_csv(index=False).encode("utf-8-sig"),
+                       file_name=f"nse-setups-{day}.csv", mime="text/csv", icon=":material/download:")
     symbol = st.selectbox("Chart", signals["symbol"].tolist())
     row = signals[signals["symbol"] == symbol].iloc[0]
     st.markdown(f"**{symbol}** · {row['company']} · {row['setups']}")
@@ -192,12 +206,26 @@ def backtest_tab() -> None:
 
 
 account, chosen, min_score = sidebar(cfg)
-st.title("Swing trade setups")
+st.title("Daily NSE scanner")
+v = cfg.volume_surge
+st.caption(f"Volume surge  ·  Buy {v.pullback_pct:g}% below close  ·  Stop {cfg.plan.stop_loss_pct:g}% below entry  ·  "
+           f"Target +{v.target_atr:g} ATR  ·  Valid for {v.valid_sessions} sessions  ·  Hold up to {v.max_hold_days} sessions")
 dates = signal_dates(cfg)
-tab_setups, tab_history, tab_backtest = st.tabs(["Setups", "Signal history", "Backtest"])
+# Run one stored-data scan when the hosted page is first opened. Streamlit
+# reruns this script on interactions, so the session flag prevents duplicate
+# scans during the same visit.
+if dates and not st.session_state.get("initial_scan_complete"):
+    with st.spinner("Running the latest scan…"):
+        try:
+            run_scan(cfg)
+            dates = signal_dates(cfg)
+            st.session_state.initial_scan_complete = True
+        except Exception as err:
+            st.warning(f"Automatic scan failed. Use 'Scan stored prices' to retry. {err}")
+tab_setups, tab_history, tab_backtest = st.tabs(["Daily scan", "Signal history", "Backtest"])
 with tab_setups:
     setups_tab(dates, account, chosen, min_score)
 with tab_history:
-    history_tab(dates)
+    history_tab(signal_dates(cfg))
 with tab_backtest:
     backtest_tab()

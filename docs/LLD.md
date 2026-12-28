@@ -55,7 +55,7 @@ A missing file gives all defaults. `cfg.data_dir` is the config file's folder + 
 `parse_config(raw: dict, data_dir: Path) -> Config` validates and raises `ValueError` for: an unknown
 section, an unknown key, `universe.source` not in `UNIVERSE_SOURCES`, a pattern not in
 `KNOWN_PATTERNS`, or `volume_surge.volume_lookback` not a positive integer. TOML lists become tuples.
-Other types and ranges are not checked.
+The shared stop percentage must be numeric and strictly between 0 and 100.
 
 | Key | Default | Unit | Used by |
 |---|---|---|---|
@@ -77,9 +77,9 @@ Other types and ranges are not checked.
 | `volume_surge.min_gain_pct` | 6 | % vs previous close | `setups.volume_surge` |
 | `volume_surge.close_in_top_pct` | 30 | % of day's range | `setups.volume_surge` |
 | `volume_surge.require_52w_high` | true | bool (false: `prior_high`) | `setups.volume_surge` |
-| `volume_surge.pullback_pct` | 3 | % below signal close | `plan.make_pullback_plan` |
+| `volume_surge.pullback_pct` | 3 (6 in config.toml) | % below signal close | `plan.make_pullback_plan` |
 | `volume_surge.valid_sessions` | 5 | sessions | `plan.make_pullback_plan` |
-| `volume_surge.stop_atr`, `target_atr` | 2.0, 1.5 | × ATR(14) | `plan.make_pullback_plan` |
+| `volume_surge.target_atr` | 1.5 (1.4 in config.toml) | × ATR(14) | `plan.make_pullback_plan` |
 | `volume_surge.max_hold_days` | 20 | sessions | `plan.make_pullback_plan` |
 | `breakout.lookback` | 20 | sessions | `features.add_indicators` (`prior_high`, `prior_low`) |
 | `breakout.volume_multiple` | 1.5 | × | `setups.breakout` |
@@ -92,8 +92,8 @@ Other types and ranges are not checked.
 | `momentum.max_above_ema20_pct`, `max_below_ema20_pct` | 4, 2 | % | `setups.momentum_pullback` |
 | `candles.support_tolerance_pct` | 2 | % | `setups.near_support` |
 | `candles.patterns` | all of `KNOWN_PATTERNS` | names | `setups.candle_pattern` |
-| `plan.entry_buffer_pct`, `stop_buffer_pct` | 0.1, 0.1 | % | `plan.make_plan` |
-| `plan.max_stop_atr` | 1.5 | × ATR(14) | `plan.make_plan` |
+| `plan.entry_buffer_pct` | 0.1 | % | `plan.make_plan` |
+| `plan.stop_loss_pct` | 2.5 | % below planned entry | both plan builders |
 | `plan.target_r` | 2.0 | × risk | `plan.make_plan` |
 | `plan.valid_sessions` | 2 | sessions | `plan.make_plan` (old setups) |
 | `backtest.max_hold_days` | 20 | sessions | `plan.plan_for` for the old setups (volume_surge has its own) |
@@ -227,14 +227,14 @@ Score: `round(100 × (0.5·rs + 0.3·vol + 0.2·tight) × weight, 1)`, where `rs
   valid_sessions=2, max_hold_days=20)` is a frozen dataclass. The last three travel with the plan into
   the saved scan, the backtest and Signal history.
 - `plan_for(setup, high, low, close, atr, cfg) -> TradePlan | None` picks the plan from the primary
-  setup. `volume_surge` gets `make_pullback_plan(close, atr, cfg.volume_surge)`. Every other setup
+  setup. `volume_surge` gets `make_pullback_plan(close, atr, cfg.volume_surge, cfg.plan)`. Every other setup
   gets `make_plan(high, low, atr, cfg.plan, cfg.backtest.max_hold_days)`. The scan and the backtest
   both call `plan_for`.
-- `make_pullback_plan(close, atr, vs: config.VolumeSurge) -> TradePlan | None`. Steps:
+- `make_pullback_plan(close, atr, vs: config.VolumeSurge, plan=Plan()) -> TradePlan | None`. Steps:
   1. Return None if any input is not finite or `atr <= 0`.
   2. `entry = round_to_tick(close × (1 - pullback_pct/100), "down")`. This is a limit buy, so rounding
      down never pays more than planned.
-  3. `stop = round_to_tick(entry - stop_atr × atr, "down")`
+  3. `stop = round_to_tick(entry × (1 - plan.stop_loss_pct/100), "down")`
   4. `risk = round(entry - stop, 2)`. Return None if `risk <= 0` or `stop <= 0`.
   5. `target = round_to_tick(entry + target_atr × atr, "nearest")`
   6. `entry_type = LIMIT`; `valid_sessions` and `max_hold_days` come from `[volume_surge]`;
@@ -243,13 +243,13 @@ Score: `round(100 × (0.5·rs + 0.3·vol + 0.2·tight) × weight, 1)`, where `rs
   buy-stop plan of the old setups. Steps:
   1. Return None if any input is not finite or `atr <= 0`.
   2. `entry = round_to_tick(high × (1 + entry_buffer_pct/100), "up")`
-  3. `stop = round_to_tick(low × (1 - stop_buffer_pct/100), "down")`
-  4. If `entry - stop > max_stop_atr × atr`: `stop = round_to_tick(entry - max_stop_atr × atr, "down")`,
-     and `atr_capped = True`.
-  5. `risk = round(entry - stop, 2)`. Return None if `risk <= 0` or `stop <= 0`.
-  6. `target = round_to_tick(entry + target_r × risk, "nearest")`, and
+  3. Use the same fixed percentage stop and risk checks as the limit plan.
+  4. `target = round_to_tick(entry + target_r × risk, "nearest")` and
      `risk_pct = round(100 × risk / entry, 2)`.
-  7. `entry_type = BUY_STOP`, `valid_sessions = plan.valid_sessions`, `max_hold_days` from the argument.
+  5. `entry_type = BUY_STOP`, `valid_sessions = plan.valid_sessions`, `max_hold_days` from the argument.
+
+  Older configs may contain `volume_surge.stop_atr`, `plan.stop_buffer_pct` and `plan.max_stop_atr`.
+  The parser accepts these for compatibility. Only `plan.stop_loss_pct` determines new stops.
 
   The 1e-9 tolerance in `round_to_tick` applies to `"up"` and `"down"` only. `"nearest"` uses
   Python's `round()`.
@@ -294,7 +294,7 @@ Score: `round(100 × (0.5·rs + 0.3·vol + 0.2·tight) × weight, 1)`, where `rs
 | `rs_rank` (3 dp), `vol_ratio`, `vol_ratio50`, `vol_ratio_surge` (2 dp) | feature values on the scan date; the 20- and 50-session ratios remain available for comparison |
 | `volume_lookback` | number of previous sessions used for `vol_ratio_surge` at the time of the scan |
 | `gain_pct` (2 dp), `base_range_pct` (1 dp) | feature values on the scan date |
-| `atr_capped` | from `TradePlan`: the stop was pulled in to `max_stop_atr × ATR` |
+| `atr_capped` | false for fixed stops, retained for historical scans |
 | `market_uptrend` | Nifty above its 50-day average on the scan date |
 
 `run_scan` overwrites the files for the latest session, and the Signal history tab tracks whatever
@@ -347,7 +347,7 @@ was breakout plus candle becomes a candle trade, and bars freed from earlier tra
 trades. Row keys:
 - `symbol, signal_date, setup` (the primary setup), `entry_type, pattern, market_uptrend, status`
 - `entry, stop, target, fill, exit, fill_date, exit_date, bars_held`
-- `r_gross` and `r`, where `r = r_gross - fill × round_trip_cost_pct/100 / (fill - stop)`
+- `r_gross` and `r`, where `r = r_gross - fill × round_trip_cost_pct/100 / risk`. Risk is fill minus stop for normal fills. An immediate exit at or below the stop uses planned entry minus stop to charge costs
 
 `run_backtest(features, cfg, start=None) -> DataFrame` is all stocks' rows combined.
 
@@ -464,9 +464,9 @@ Streamlit (1.68) script; it runs from the top on each interaction. Use `width="s
 
 | Function | Does |
 |---|---|
-| `sidebar(cfg) -> (Account, chosen_setups, min_score)` | Inputs for capital, risk and max position (defaults from config; the bounds widen to include the config value), the setup multiselect (`SETUPS`), the minimum score slider, and the update button (`update_all` + `run_scan`, then `st.rerun()`) |
+| `sidebar(cfg) -> (Account, chosen_setups, min_score)` | Inputs for capital, risk and max position (defaults from config; the bounds widen to include the config value), the setup multiselect (`SETUPS`), and the minimum score slider |
 | `price_chart(symbol, entry, stop, target)` | computes indicators on the full history, then shows the last `CHART_SESSIONS = 130` sessions: candles, EMA 20, EMA 50, SMA 200, dashed lines at entry/stop/target, and volume. The x axis is categorical, so there are no weekend gaps |
-| `setups_tab(dates, account, chosen, min_score)` | Steps: pick a date; `load_scan`; show the trend banner; filter rows (`setups.setups_in_label` on the `setups` label shares a name with the chosen setups, and `score >= min_score`); recompute `qty`, `position_value` and `max_loss` from the sidebar `Account`; show `entry_type` as "Limit" or "Buy-stop" (scans saved before plans had a type count as buy-stop); show the configured surge volume ratio with its saved `volume_lookback` in the table header; show the table (`column_order` and `column_config`); pick a symbol for the chart |
+| `setups_tab(dates, account, chosen, min_score)` | Update prices and scan (`update_all` + `run_scan`) or rescan (`run_scan`), select the saved date, show scanned, matching, skipped and trend metrics, calculate target % from entry, allow filtered CSV export, filter rows (`setups.setups_in_label` on the `setups` label shares a name with the chosen setups, and `score >= min_score`); recompute `qty`, `position_value` and `max_loss` from the sidebar `Account`; show `entry_type` as "Limit" or "Buy-stop" (scans saved before plans had a type count as buy-stop); show the configured surge volume ratio with its saved `volume_lookback` in the table header; show the table (`column_order` and `column_config`); pick a symbol for the chart |
 | `history_tab(dates)` | `track_saved_signals`, 4 metrics, a table |
 | `backtest_tab()` | reads `data/backtest/summary.csv` and `trades.csv`, then shows the summary table and cumulative R by exit date |
 
@@ -491,9 +491,10 @@ Streamlit (1.68) script; it runs from the top on each interaction. Use `width="s
 | Test file | Covers |
 |---|---|
 | `test_indicators.py` | RSI bounds and edge cases, ATR with and without gaps, SMA/EMA warm-up, bandwidth |
+| `test_daily_page.py` | configured entry and target, initial state, update, rescan, empty result and failure using Streamlit AppTest |
 | `test_patterns.py` | each pattern positive and negative |
 | `test_setups.py` | volume surge (configured lookback, volume, gain and ATR boundaries, 52-week vs 20-day high, priority over breakout), disabled setups never signal, breakout on and off, downtrend gives no signals, shifted base columns, market filter, momentum rule cases, near support, label and label parsing, score of a breakout bar |
-| `test_plan.py` | tick bands, rounding, buy-stop plan with and without the ATR cap, pullback (limit) plan and its rounding, `plan_for` by setup, position size by risk / by value / zero |
+| `test_plan.py` | tick bands, rounding, fixed stops across setups, percentage validation, pullback (limit) plan and its rounding, `plan_for` by setup, position size by risk / by value / zero |
 | `test_backtest.py` | every `simulate_trade` status; gaps above entry, above target before and after the fill, below the stop; limit entries (trade-through, gap fill, gap below stop, fill-bar target, open above target); `track_saved_signals` with new and old files; `backtest_symbol` one trade per stock and costs; `summarize` stats for the `all` row |
 | `test_data.py` | merge, re-adjust detection, incomplete bar, Yahoo MultiIndex normalising |
 | `test_bhavcopy.py` | parsing, filling from a cached file, nothing to do |
@@ -504,7 +505,7 @@ Not covered by tests:
 - `run_backtest`, `run_backtest_from_disk`, `run_scan`
 - the `summarize` groups other than `all`
 - all download functions
-- `app.py` (check it with `streamlit.testing.v1.AppTest`)
+- Live network updates in the dashboard
 
 Rules for new tests: no network (write cached files into `cfg.data_dir` instead), small hand-made
 frames, and one behaviour per test with a name that says it.

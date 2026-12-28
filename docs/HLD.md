@@ -99,8 +99,8 @@ Streamlit re-runs `app.py` from the top on every interaction.
 
 | Area | Does | Reads |
 |---|---|---|
-| Sidebar | Capital, risk %, max position %, setup filter, minimum score, "Update data and scan" button | `config.toml` defaults |
-| Setups tab | Pick a scan date; market trend banner; table of signals; quantity recomputed from sidebar values; candlestick chart with EMA 20/50, SMA 200, entry/stop/target lines, volume | `data/signals/`, `data/prices/` |
+| Sidebar | Capital, risk %, max position %, setup filter, minimum score | `config.toml` defaults |
+| Daily scan tab | Update prices and scan or rescan stored prices, select session, view market and coverage metrics, export filtered CSV; table of signals; quantity recomputed from sidebar values; candlestick chart with EMA 20/50, SMA 200, entry/stop/target lines, volume | `data/signals/`, `data/prices/` |
 | Signal history tab | Outcome so far of every saved signal | `data/signals/`, `data/prices/` |
 | Backtest tab | Summary table and cumulative R chart | `data/backtest/` |
 
