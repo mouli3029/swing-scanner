@@ -68,27 +68,3 @@ def mentioned_symbol(title: str) -> str | None:
     ignored = {"NSE", "NIFTY", "INDIA", "SENSEX", "ETF", "IPO", "FII", "DII"}
     return next((s for s in found if s not in ignored), None)
 
-
-# Common company names for matching headlines that omit the trading symbol.
-COMPANY_ALIASES = {
-    "BEL": ("Bharat Electronics",),
-    "TCS": ("Tata Consultancy Services",),
-    "HDFCBANK": ("HDFC Bank",),
-    "RELIANCE": ("Reliance Industries",),
-    "INFY": ("Infosys",),
-    "HAL": ("Hindustan Aeronautics",),
-    "SBIN": ("State Bank of India",),
-    "ICICIBANK": ("ICICI Bank",),
-}
-
-
-def headline_mentions_symbol(title: str, symbol: str) -> bool:
-    """Match complete ticker tokens or known company names, avoiding substring hits."""
-    if not symbol:
-        return False
-    # Tickers must retain their uppercase spelling. In particular BEL must not
-    # match ordinary words such as 'Below' or 'believe'.
-    if re.search(r"(?<![A-Za-z0-9&])" + re.escape(symbol) + r"(?![A-Za-z0-9&])", title):
-        return True
-    return any(re.search(r"(?<!\w)" + re.escape(alias) + r"(?!\w)", title, re.IGNORECASE)
-               for alias in COMPANY_ALIASES.get(symbol, ()))

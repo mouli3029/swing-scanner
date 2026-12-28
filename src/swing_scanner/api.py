@@ -19,7 +19,9 @@ from fastapi.responses import RedirectResponse
 
 from . import ledger
 from .config import load_config
-from .market import headline_mentions_symbol, market_snapshot, trending_news
+from .market import market_snapshot, trending_news
+from .news_matching import headline_mentions_symbol, instrument_names
+from .quotes import latest_prices
 from .equity_metadata import equity_metadata
 
 app = FastAPI(title="Swing Desk")
@@ -107,6 +109,18 @@ def scans():
 @app.get("/api/history")
 def history():
     return ledger.history(cfg)
+
+
+
+@app.get("/api/history/prices")
+def history_prices(request: Request):
+    rows = ledger.history(cfg)
+    token = ""
+    try:
+        token = session(request)["token"]
+    except HTTPException:
+        pass  # Public market data remains available without a Kite session.
+    return latest_prices([r["symbol"] for r in rows], os.getenv("KITE_API_KEY", ""), token)
 
 
 @app.post("/api/history/refresh")
@@ -244,10 +258,14 @@ def classify_headline(title: str) -> tuple[str, list[str]]:
 @app.get("/api/portfolio/news")
 def portfolio_news(request: Request):
     holdings = portfolio(request)["holdings"]
+    token = session(request)["token"]
     try:
         headlines = trending_news(40)
     except requests.RequestException as exc:
         raise HTTPException(503, "News provider unavailable") from exc
+    exchanges = {h.get("exchange", "NSE") for h in holdings}
+    names = {exchange: instrument_names(exchange, os.getenv("KITE_API_KEY", ""), token)
+             for exchange in exchanges}
     items = []
     for item in headlines:
         title = item["title"]
@@ -256,8 +274,10 @@ def portfolio_news(request: Request):
             title = title[:-len(suffix)]
         for holding in holdings:
             symbol = holding["tradingsymbol"]
-            if headline_mentions_symbol(title, symbol):
-                rating, events = classify_headline(item["title"])
+            exchange = holding.get("exchange", "NSE")
+            company = names.get(exchange, {}).get(symbol, "")
+            if headline_mentions_symbol(title, symbol, company, exchange):
+                rating, events = classify_headline(title)
                 items.append({**item, "symbol": symbol, "rating": rating, "events": events})
     return items
 

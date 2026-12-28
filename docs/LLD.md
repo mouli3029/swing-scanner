@@ -698,5 +698,7 @@ from `to_numpy()` (see §17).
 | `equity_metadata(symbols)` | Looks up up to 100 NSE symbols using Yahoo Finance, with an in-memory cache. Missing values remain unknown. |
 | `cap_band(cap_cr)` | Returns indicative fixed bands of large ≥ ₹20,000 cr, mid ≥ ₹5,000 cr and small below that. These are not AMFI rank classifications. |
 | `POST /api/portfolio/metadata` | Requires a Kite session and returns display metadata separately from holdings. |
-| `headline_mentions_symbol(title, symbol)` | Matches a complete uppercase ticker or a known company name. It excludes ticker substrings in ordinary words. |
+| `news_matching.headline_mentions_symbol(title, symbol, company_name, exchange)` | Matches exchange-qualified tickers, contextual whole tickers and company names from the Kite instrument master. Unqualified tickers and company names require nearby financial context. |
+| `instrument_names(exchange, api_key, token)` | Caches equity names from the Kite exchange instrument CSV for one day in memory. Failed lookups briefly fall back to contextual ticker matching. |
+| `GET /api/history/prices` | Returns non-persisted latest prices for saved signals, preferring Kite LTP and falling back to delayed Yahoo intraday snapshots. |
 | React `enrichHoldings`, `filterHoldings`, `sortRows` | Calculate holdings value, return and weight, and support the portfolio filters and sortable tables. |

@@ -23,18 +23,19 @@ const planColumns = [
   ...[['entry','Entry'],['stop','Stop'],['target','Target']].map(([key,label]) => ({key,label,numeric:true,render:rupees})),
   {key:'risk_pct',label:'Risk %',numeric:true,render:percent}, {key:'score',label:'Score',numeric:true,render:number}
 ];
-const historyColumns = [{key:'date',label:'Session'}, ...planColumns, {key:'status',label:'Status',render:v => <Badge>{v}</Badge>},
+const historyColumns = [{key:'date',label:'Session'}, ...planColumns.slice(0, 1), {key:'ltp',label:'LTP',numeric:true,render:(v,r) => <span title={[r.ltp_source, r.ltp_as_of].filter(Boolean).join(' · ')}>{rupees(v)}{v != null && <small>{r.ltp_source}</small>}</span>}, ...planColumns.slice(1), {key:'status',label:'Status',render:v => <Badge>{v}</Badge>},
   {key:'exit_date',label:'Exit date'}, {key:'r',label:'Result (R)',numeric:true,render:number}];
 const pages = ['Overview','Daily scan','Backtest','Portfolio'];
 const icons = ['◫','⌕','▤','◉'];
 
-function RecordsView({ history = false, rows, onAction, busy, selected, setDay, scans }) {
+function RecordsView({ history = false, rows, onAction, busy, selected, setDay, scans, priceStatus, refreshPrices }) {
   const [query, setQuery] = useState(''), [status, setStatus] = useState('All');
   const statuses = [...new Set(rows.map(r => r.status).filter(Boolean))].sort();
   const filtered = rows.filter(r => String(r.symbol || '').toLowerCase().includes(query.toLowerCase().trim()) && (status === 'All' || r.status === status));
   const cols = history ? historyColumns : planColumns;
   return <>
     <Heading eyebrow="Trade research" title={history ? 'Backtest outcomes' : 'Daily scan'} description={history ? 'Track outcomes across the last 20 saved sessions.' : 'Review saved setups and their planned entry, stop and target.'}>
+      {history && <button onClick={refreshPrices}>Refresh prices</button>}
       <button className="primary" onClick={onAction} disabled={!!busy}>{history ? 'Refresh outcomes' : 'Update and scan'}</button>
     </Heading>
     <section className="panel">
@@ -44,6 +45,7 @@ function RecordsView({ history = false, rows, onAction, busy, selected, setDay, 
         <label className="search">Symbol<input placeholder="Search symbol" value={query} onChange={e => setQuery(e.target.value)} /></label>
         {history && <label>Status<select value={status} onChange={e => setStatus(e.target.value)}>{['All',...statuses].map(s => <option key={s}>{s}</option>)}</select></label>}
       </div>
+      {history && <p className="hint" role="status">{priceStatus}</p>}
       {!history && <p className="hint">Updating prices and scanning may take several minutes.</p>}
       <Table rows={filtered} columns={cols} initialSort={history ? 'date' : 'score'} empty="No matching records." />
     </section>
@@ -68,6 +70,7 @@ function App() {
   const [scans, setScans] = useState([]), [history, setHistory] = useState([]), [day, setDay] = useState('');
   const [portfolio, setPortfolio] = useState(null), [portfolioError, setPortfolioError] = useState('');
   const [metadata, setMetadata] = useState([]), [metadataLoading, setMetadataLoading] = useState(false), [metadataError, setMetadataError] = useState(false);
+  const [prices, setPrices] = useState({}), [priceStatus, setPriceStatus] = useState('');
   const [portfolioNews, setPortfolioNews] = useState([]), [newsError, setNewsError] = useState('');
   const [busy, setBusy] = useState(''), [error, setError] = useState('');
   const refresh = useCallback(async () => {
@@ -120,11 +123,22 @@ function App() {
       setDay(''); const [s,h] = await Promise.all([api('/scans'),api('/history')]); setScans(s); setHistory(h);
     } catch(e) { setError(e.message); } finally { setBusy(''); }
   }
+  const refreshPrices = useCallback(async () => {
+    setPriceStatus('Loading latest prices…');
+    try {
+      const data = await api('/history/prices'); setPrices(data);
+      setPriceStatus('Prices refreshed ' + new Date().toLocaleTimeString('en-IN', {timeZone:'Asia/Kolkata'}) + ' IST. Kite when connected, otherwise delayed Yahoo data.');
+    } catch(e) { setPriceStatus('Price refresh failed: ' + e.message); }
+  }, []);
+  useEffect(() => {
+    if (access && tab === 'Backtest') refreshPrices();
+  }, [access, tab, refreshPrices]);
   async function refreshOutcomes() {
     setBusy('Checking tracked prices'); setError('');
-    try { await api('/history/refresh', {method:'POST'}); setHistory(await api('/history')); }
+    try { await api('/history/refresh', {method:'POST'}); setHistory(await api('/history')); await refreshPrices(); }
     catch(e) { setError(e.message); } finally { setBusy(''); }
   }
+  const pricedHistory = useMemo(() => history.map(r => ({...r, ltp: prices[r.symbol]?.ltp ?? null, ltp_source: prices[r.symbol]?.source, ltp_as_of: prices[r.symbol]?.as_of})), [history, prices]);
   const selected = scans.find(s => s.date === day) || scans[0];
   if (!access) return <main className="login"><form className="panel" onSubmit={async e => {
     e.preventDefault(); sessionStorage.setItem('desk_key', password);
@@ -141,7 +155,7 @@ function App() {
       <main>{busy && <div role="status" className="notice">{busy}…</div>}{error && <div role="alert" className="error">{error}</div>}
         {tab === 'Overview' && <Overview market={market} news={news} />}
         {tab === 'Daily scan' && <RecordsView rows={selected?.signals || []} onAction={scan} busy={busy} selected={selected} setDay={setDay} scans={scans} />}
-        {tab === 'Backtest' && <RecordsView history rows={history} onAction={refreshOutcomes} busy={busy} />}
+        {tab === 'Backtest' && <RecordsView history rows={pricedHistory} onAction={refreshOutcomes} busy={busy} priceStatus={priceStatus} refreshPrices={refreshPrices} />}
         {tab === 'Portfolio' && <Portfolio portfolio={portfolio} metadata={metadata} metadataLoading={metadataLoading} metadataError={metadataError}
           portfolioError={portfolioError} news={portfolioNews} newsError={newsError} reload={loadPortfolio}
           connect={() => window.location.assign(apiBase + '/api/zerodha/start')} />}
