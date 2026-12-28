@@ -1,15 +1,45 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { number, percent, rupees } from './data';
-import { tradeMarkers } from './chartData';
+import { number, percent, rupees, tone } from './data';
+import { candleWindow, dailyChanges, tradeMarkers, zoomWindow } from './chartData';
 
 const ranges = { '1M': 22, '3M': 66, '6M': 132, '1Y': 252, '2Y': 504 };
 const averages = [{key:'ema20',label:'EMA 20',color:'#087d73'}, {key:'ema50',label:'EMA 50',color:'#d28b28'},
   {key:'sma200',label:'SMA 200',color:'#6974c8'}];
 
 function CandleChart({ candles, trade, range, showAverages }) {
-  const visible = candles.slice(-ranges[range]);
+  const [viewport, setViewport] = useState(() => candleWindow(candles.length, ranges[range]));
   const [hover, setHover] = useState(null);
-  useEffect(() => setHover(null), [range, candles]);
+  const drag = useRef(null);
+  const window = candleWindow(candles.length, viewport.count, viewport.end);
+  const visible = candles.slice(window.start, window.end);
+  useEffect(() => {
+    setViewport(candleWindow(candles.length, ranges[range]));
+    setHover(null);
+  }, [range, candles]);
+  function zoom(factor) {
+    setViewport(current => zoomWindow(candles.length, candleWindow(candles.length, current.count, current.end), factor));
+    setHover(null);
+  }
+  function pan(amount) {
+    setViewport(current => candleWindow(candles.length, current.count, current.end+amount));
+    setHover(null);
+  }
+  function pointerDown(e) {
+    if (e.button !== 0) return;
+    const bounds = e.currentTarget.getBoundingClientRect();
+    drag.current = {x:e.clientX, end:window.end, step:bounds.width*(816/900)/window.count};
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+  function pointerMove(e) {
+    if (!drag.current) return;
+    const delta = Math.round((drag.current.x-e.clientX)/drag.current.step);
+    setViewport(candleWindow(candles.length, window.count, drag.current.end+delta));
+    setHover(null);
+  }
+  function pointerUp(e) {
+    drag.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+  }
   const chart = useMemo(() => {
     if (!visible.length) return null;
     const W = 900, H = 350, left = 12, right = 72, top = 25, bottom = 270;
@@ -25,12 +55,25 @@ function CandleChart({ candles, trade, range, showAverages }) {
   const {W,H,left,right,top,bottom,width,step,min,max,x,y,maxVol} = chart;
   const marks = tradeMarkers(trade);
   const selected = visible[hover?.index ?? visible.length-1] || visible[visible.length-1];
+  const changes = dailyChanges(candles, window.start+(hover?.index ?? visible.length-1));
   const bodyWidth = Math.max(1, Math.min(14, step*.62));
   return <>
+    <div className="chart-navigation">
+      <div className="actions">
+        <button onClick={() => zoom(.7)} disabled={window.count <= Math.min(10,candles.length)} aria-label="Zoom in">＋ Zoom in</button>
+        <button onClick={() => zoom(1.4)} disabled={window.count >= candles.length} aria-label="Zoom out">− Zoom out</button>
+        <button onClick={() => pan(-Math.max(1,Math.round(window.count/3)))} disabled={window.start === 0}>← Older</button>
+        <button onClick={() => pan(Math.max(1,Math.round(window.count/3)))} disabled={window.end === candles.length}>Newer →</button>
+        <button onClick={() => {setViewport(candleWindow(candles.length, ranges[range]));setHover(null);}}>Reset view</button>
+      </div>
+      <small>{visible[0]?.date} – {visible[visible.length-1]?.date} · {window.count} candles</small>
+    </div>
     <div className="chart-readout"><b>{selected.date}</b> <span>O {number(selected.open)}</span><span>H {number(selected.high)}</span>
-      <span>L {number(selected.low)}</span><span>C {number(selected.close)}</span><span>Vol {number(selected.volume)}</span></div>
+      <span>L {number(selected.low)}</span><span>C {number(selected.close)}</span><span className={tone(changes.pricePct)}>Price {percent(changes.pricePct)}</span>
+      <span>Vol {number(selected.volume)}</span><span className={tone(changes.volumePct)}>Volume {percent(changes.volumePct)}</span></div>
     <div className="chart-container" onPointerLeave={() => setHover(null)}>
-    <svg className="candle-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Daily candlestick chart with volume and trade markers">
+    <svg className="candle-chart pannable-chart" onPointerDown={pointerDown} onPointerMove={pointerMove}
+      onPointerUp={pointerUp} onPointerCancel={pointerUp} viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Daily candlestick chart with volume and trade markers">
       {[0,1,2,3,4].map(i => {
         const v = min + (max-min)*i/4, yy = y(v);
         return <g key={i}><line x1={left} x2={W-right+4} y1={yy} y2={yy} stroke="#dfe7eb" strokeDasharray="3 4"/>
@@ -73,25 +116,35 @@ function CandleChart({ candles, trade, range, showAverages }) {
       {hover && <line x1={x(hover.index)} x2={x(hover.index)} y1={top} y2={316} stroke="#7a91a2" strokeDasharray="3 3" pointerEvents="none"/>}
       {visible.map((c,i) => <g key={'hover-'+c.date}>
         <rect x={x(i)-step/2} y={top} width={step} height={bottom-top} fill="transparent"
-          onPointerEnter={() => setHover({index:i, kind:'candle'})} onPointerDown={() => setHover({index:i, kind:'candle'})}>
+          onPointerEnter={() => {if (!drag.current) setHover({index:i, kind:'candle'});}} onPointerDown={() => setHover({index:i, kind:'candle'})}>
           <title>{c.date + ' · Open '+number(c.open)+' · High '+number(c.high)+' · Low '+number(c.low)+' · Close '+number(c.close)}</title>
         </rect>
         <rect x={x(i)-step/2} y={bottom+2} width={step} height={46} fill="transparent"
-          onPointerEnter={() => setHover({index:i, kind:'volume'})} onPointerDown={() => setHover({index:i, kind:'volume'})}>
+          onPointerEnter={() => {if (!drag.current) setHover({index:i, kind:'volume'});}} onPointerDown={() => setHover({index:i, kind:'volume'})}>
           <title>{c.date+' · Volume '+number(c.volume)}</title>
         </rect>
       </g>)}
     </svg>
     {hover && <div className="chart-tooltip" role="tooltip" style={{left:(x(hover.index)/W*100)+'%', top:hover.kind === 'volume' ? 'auto' : '10px', bottom:hover.kind === 'volume' ? '44px' : 'auto', transform:hover.index > visible.length/2 ? 'translateX(-100%)' : 'none'}}>
       <strong>{selected.date} · {hover.kind === 'volume' ? 'Volume' : 'Daily candle'}</strong>
-      {hover.kind === 'volume' ? <div>Traded volume <b>{number(selected.volume)}</b></div> : <>
+      {hover.kind === 'volume' ? <><div>Traded volume <b>{number(selected.volume)}</b></div>
+        <div>Daily change <b className={'change-'+tone(changes.volumePct)}>{percent(changes.volumePct)}</b></div></> : <>
         {[['Open',selected.open],['High',selected.high],['Low',selected.low],['Close',selected.close]].map(([label,value]) =>
           <div key={label}>{label}<b>{rupees(value)}</b></div>)}
+        <div>Price change<b className={'change-'+tone(changes.pricePct)}>{percent(changes.pricePct)}</b></div>
         <div>Volume<b>{number(selected.volume)}</b></div>
+        <div>Volume change<b className={'change-'+tone(changes.volumePct)}>{percent(changes.volumePct)}</b></div>
         {marks.filter(m => m.date === selected.date).map(m => <div key={m.label}>{m.label}<b>{m.price == null ? 'Recorded' : rupees(m.price)}</b></div>)}
       </>}
     </div>}
     </div>
+    <label className="chart-scroll">Scroll through candles
+      <input type="range" aria-label="Scroll through candle history" min={window.count} max={candles.length}
+        value={window.end} disabled={window.count >= candles.length} onChange={e => {
+          setViewport(candleWindow(candles.length, window.count, Number(e.target.value)));setHover(null);
+        }}/>
+    </label>
+    <p className="hint">Drag the chart or use the slider to browse older candles. Price and volume changes compare with the previous trading candle. Up to two years of available daily history.</p>
   </>;
 }
 
