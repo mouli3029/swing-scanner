@@ -22,13 +22,35 @@ from .config import load_config
 from .market import market_snapshot, trending_news
 
 app = FastAPI(title="Swing Desk")
-app.add_middleware(CORSMiddleware, allow_origins=os.getenv("FRONTEND_ORIGIN", "http://localhost:5173").split(","),
-                   allow_credentials=True, allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
 cfg = load_config()
 lock = threading.Lock()
 jobs: dict[str, dict] = {}
 sessions: dict[str, dict] = {}
 pending: dict[str, float] = {}
+handoffs: dict[str, tuple[str, float]] = {}
+
+
+@app.middleware("http")
+async def protect_dashboard(request: Request, call_next):
+    from fastapi.responses import JSONResponse
+    protected = ("/api/scans", "/api/history", "/api/scan", "/api/portfolio", "/api/access")
+    if any(request.url.path == p or request.url.path.startswith(p + "/") for p in protected):
+        password = os.getenv("DASHBOARD_PASSWORD", "")
+        if password and not hmac.compare_digest(request.headers.get("x-desk-key", ""), password):
+            return JSONResponse({"detail": "Dashboard password required."}, status_code=401)
+        if not password and os.getenv("RAILWAY_ENVIRONMENT"):
+            return JSONResponse({"detail": "Configure DASHBOARD_PASSWORD on Railway."}, status_code=503)
+    return await call_next(request)
+
+
+app.add_middleware(CORSMiddleware, allow_origins=os.getenv("FRONTEND_ORIGIN", "http://localhost:5173").split(","),
+                   allow_credentials=False, allow_methods=["GET", "POST"],
+                   allow_headers=["Content-Type", "Authorization", "X-Desk-Key"])
+
+
+@app.post("/api/access")
+def access():
+    return {"ok": True}
 
 
 def records(frame: pd.DataFrame) -> list[dict]:
@@ -37,7 +59,9 @@ def records(frame: pd.DataFrame) -> list[dict]:
 
 
 def session(request: Request) -> dict:
-    value = sessions.get(request.cookies.get("desk_session", ""))
+    bearer = request.headers.get("authorization", "")
+    sid = bearer[7:] if bearer.startswith("Bearer ") else request.cookies.get("desk_session", "")
+    value = sessions.get(sid)
     if not value or value["expires"] < time.time():
         raise HTTPException(401, "Connect your Zerodha account first.")
     return value
@@ -119,6 +143,24 @@ def login(response: Response):
     return {"url": "https://kite.zerodha.com/connect/login?" + urlencode({"api_key": key, "v": 3, "redirect_params": urlencode({"state": state})})}
 
 
+@app.get("/api/zerodha/start")
+def start_login():
+    response = Response()
+    data = login(response)
+    redirect = RedirectResponse(data["url"])
+    redirect.raw_headers.extend((k, v) for k, v in response.raw_headers if k == b"set-cookie")
+    return redirect
+
+
+@app.post("/api/zerodha/exchange")
+def exchange(payload: dict):
+    code = payload.get("code", "")
+    entry = handoffs.pop(code, None)
+    if not entry or entry[1] < time.time():
+        raise HTTPException(401, "Login handoff expired. Connect again.")
+    return {"session": entry[0]}
+
+
 @app.get("/api/zerodha/callback")
 def callback(request: Request, request_token: str = "", state: str = ""):
     cookie = request.cookies.get("kite_state", "")
@@ -135,7 +177,10 @@ def callback(request: Request, request_token: str = "", state: str = ""):
         raise HTTPException(502, "Kite login failed. Start login again.") from exc
     sid = secrets.token_urlsafe(32)
     sessions[sid] = {"token": token, "expires": time.time() + 12 * 3600}
-    response = RedirectResponse(os.getenv("FRONTEND_ORIGIN", "http://localhost:5173").split(",")[0])
+    code = secrets.token_urlsafe(32)
+    handoffs[code] = (sid, time.time() + 60)
+    frontend = os.getenv("FRONTEND_URL", os.getenv("FRONTEND_ORIGIN", "http://localhost:5173").split(",")[0])
+    response = RedirectResponse(frontend.rstrip("/") + "/#kite_code=" + code)
     response.delete_cookie("kite_state")
     response.set_cookie("desk_session", sid, httponly=True, secure=os.getenv("COOKIE_SECURE", "true") == "true", samesite=os.getenv("COOKIE_SAMESITE", "lax"), max_age=43200)
     return response

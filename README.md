@@ -19,6 +19,23 @@ For local Kite login set `COOKIE_SECURE=false`, `FRONTEND_ORIGIN=http://localhos
 
 ### Hosting
 
+For GitHub Pages + Railway + Neon, deploy this repository as a Railway service
+using `railway.json`. Set `DATABASE_URL`, `KITE_API_KEY`, `KITE_API_SECRET`,
+`DASHBOARD_PASSWORD` to a long unique password,
+`FRONTEND_ORIGIN=https://mouli3029.github.io` and
+`FRONTEND_URL=https://mouli3029.github.io/swing-scanner/` in Railway variables.
+Register `https://YOUR-RAILWAY-HOST/api/zerodha/callback` as the Kite redirect URL.
+Generate a public HTTPS domain for the Railway service.
+
+In GitHub repository settings, select **Pages → GitHub Actions** as the source.
+Set the repository Actions variable `VITE_API_BASE` to the Railway HTTPS origin
+and run the **Deploy dashboard to GitHub Pages** workflow. Private repository
+Pages availability depends on your GitHub plan. The published frontend is public.
+Kite uses a short-lived one-time handoff and a server-side session, with the
+dashboard session kept in browser session storage. Restarting Railway requires
+reconnecting Kite. Railway requires `DASHBOARD_PASSWORD` for scan, history and
+portfolio endpoints. Enter it in the dashboard when opening the page.
+
 Both `render.yaml` and `railway.json` build the React app and serve it from FastAPI on one origin. Set `FRONTEND_ORIGIN` to the deployed HTTPS origin and register `https://YOUR-HOST/api/zerodha/callback` in the Kite developer console. Set Kite credentials as server environment secrets. Login sessions are held in memory and require reconnecting after restarts. Kite tokens expire daily.
 
 Render offers free web services with idle sleep and an ephemeral filesystem. Railway offers a free plan with a monthly resource allowance and sleeping services. See [Render free services](https://render.com/docs/free) and [Railway pricing](https://docs.railway.com/pricing). Large scans may exceed free memory or runtime allowances. For durable 20-session history configure persistent storage and set `SWING_DATA_DIR` to its mounted directory. Free instances may lack persistent disks. The initial price download can take minutes.

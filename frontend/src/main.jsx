@@ -2,8 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
 
+const apiBase = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
 async function api(path, options = {}) {
-  const response = await fetch('/api' + path, { credentials: 'include', ...options });
+  const token = sessionStorage.getItem('kite_session');
+  const key = sessionStorage.getItem('desk_key');
+  const response = await fetch(apiBase + '/api' + path, { ...options, headers: {
+    'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(key ? { 'X-Desk-Key': key } : {}), ...options.headers
+  }});
   const data = await response.json();
   if (!response.ok) throw new Error(data.detail || 'Request failed');
   return data;
@@ -15,6 +20,7 @@ function Table({ rows, columns }) {
 }
 const planCols = [['symbol','Symbol'],['entry','Entry'],['stop','Stop'],['target','Target'],['risk_pct','Risk %'],['score','Score']];
 function App() {
+  const [access, setAccess] = useState(false), [password, setPassword] = useState('');
   const [tab, setTab] = useState('Overview');
   const [market, setMarket] = useState([]), [news, setNews] = useState([]), [scans, setScans] = useState([]), [history, setHistory] = useState([]), [portfolio, setPortfolio] = useState(null);
   const [busy, setBusy] = useState(''), [error, setError] = useState(''), [day, setDay] = useState('');
@@ -28,7 +34,24 @@ function App() {
     if (failures.length) setError(failures.map(r => r.reason.message).join(' · '));
     setBusy('');
   }
-  useEffect(() => { refresh(); api('/portfolio').then(setPortfolio).catch(() => {}); }, []);
+  useEffect(() => {
+    api('/access', { method: 'POST' }).then(() => setAccess(true)).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!access) return;
+    async function initialize() {
+      const code = new URLSearchParams(location.hash.slice(1)).get('kite_code');
+      if (code) {
+        historyReplace();
+        try {
+          const result = await api('/zerodha/exchange', { method: 'POST', body: JSON.stringify({ code }) });
+          sessionStorage.setItem('kite_session', result.session);
+        } catch (e) { setError(e.message); }
+      }
+      refresh(); api('/portfolio').then(setPortfolio).catch(() => {});
+    }
+    initialize();
+  }, [access]);
   async function scan() {
     setBusy('Updating prices and scanning'); setError('');
     try {
@@ -38,7 +61,7 @@ function App() {
     } catch (e) { setError(e.message); } finally { setBusy(''); }
   }
   async function connect() {
-    try { const { url } = await api('/zerodha/login'); window.location.assign(url); } catch(e) { setError(e.message); }
+    window.location.assign(apiBase + '/api/zerodha/start');
   }
   async function refreshOutcomes() {
     setBusy('Checking tracked prices'); setError('');
@@ -46,6 +69,11 @@ function App() {
     catch(e) { setError(e.message); } finally { setBusy(''); }
   }
   const selected = scans.find(s => s.date === day) || scans[0];
+  if (!access) return <main><h1>Swing Desk</h1><form className="panel" onSubmit={async e => {
+    e.preventDefault(); sessionStorage.setItem('desk_key', password);
+    try { await api('/access', { method: 'POST' }); setAccess(true); setError(''); }
+    catch(err) { setError(err.message); }
+  }}><label>Dashboard password <input type="password" value={password} onChange={e => setPassword(e.target.value)} /></label><button className="primary">Open dashboard</button>{error && <p className="error">{error}</p>}</form></main>;
   return <><header><div className="brand"><span className="logo">S</span><div>Swing Desk<small>Market workspace</small></div></div><button onClick={refresh} disabled={!!busy}>Refresh</button></header>
     <main><nav>{['Overview','Daily scan','Backtest','Portfolio'].map(t => <button key={t} className={tab === t ? 'active' : ''} onClick={() => {setTab(t);setError('');}}>{t}</button>)}</nav>
     {busy && <div className="notice">◌ {busy}…</div>}{error && <div className="error">{error}</div>}
@@ -56,4 +84,5 @@ function App() {
     {tab === 'Portfolio' && <><div className="heading"><h1>Zerodha portfolio</h1><button className="primary" onClick={connect}>Connect Kite</button></div><p className="muted">Read-only holdings and positions</p>{portfolio ? <><div className="panel"><h2>Holdings</h2><Table rows={portfolio.holdings} columns={[[ 'tradingsymbol','Symbol'],['quantity','Qty'],['average_price','Average'],['last_price','Last price'],['pnl','P&L']]}/></div><div className="panel"><h2>Positions</h2><Table rows={portfolio.positions?.net || []} columns={[[ 'tradingsymbol','Symbol'],['quantity','Qty'],['last_price','Last price'],['pnl','P&L']]}/></div><h2>Portfolio news</h2><div className="panel">{portfolioNews.length ? portfolioNews.map((n,i) => <div className="headline" key={i}><b>{n.symbol} </b><b className={n.rating.toLowerCase()}>{n.rating}</b> {n.events.map(e => <b className="neutral" key={e}>{e} </b>)}<div><a href={n.link} target="_blank" rel="noreferrer">{n.title}</a></div><small>{n.published}</small></div>) : <p className="muted">No matching headlines in the current market feed.</p>}<small>Ratings use headline keywords and may be inaccurate.</small></div></> : <div className="panel">Connect your Kite account to view holdings.</div>}</>}
     </main></>;
 }
+function historyReplace() { window.history.replaceState(null, '', location.pathname + location.search); }
 createRoot(document.getElementById('root')).render(<App/>);
