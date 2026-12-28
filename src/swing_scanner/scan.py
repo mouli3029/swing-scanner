@@ -103,6 +103,12 @@ def save_scan(cfg: Config, result: ScanResult) -> Path:
     result.signals.to_csv(out / f"{day}.csv", index=False)
     meta = {"date": day, "market_uptrend": result.market_uptrend, "scanned": result.scanned, "stale": result.stale}
     (out / f"{day}.json").write_text(json.dumps(meta, indent=2))
+    # Keep a rolling window so the saved-signal/backtest view always represents
+    # the latest configured sessions without growing indefinitely.
+    days = sorted((p.stem for p in out.glob("*.csv")), reverse=True)
+    for old_day in days[cfg.data.scan_retention_sessions:]:
+        (out / f"{old_day}.csv").unlink(missing_ok=True)
+        (out / f"{old_day}.json").unlink(missing_ok=True)
     return out / f"{day}.csv"
 
 

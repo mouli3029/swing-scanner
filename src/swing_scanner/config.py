@@ -41,6 +41,7 @@ class Universe:
 class Data:
     history_years: int = 10
     batch_size: int = 50
+    scan_retention_sessions: int = 20
 
 
 @dataclass(frozen=True)
@@ -158,6 +159,8 @@ def parse_config(raw: dict[str, Any], data_dir: Path) -> Config:
     volume_lookback = sections["volume_surge"].volume_lookback
     if type(volume_lookback) is not int or volume_lookback < 1:
         raise ValueError("volume_surge.volume_lookback must be a positive integer")
+    if type(sections["data"].scan_retention_sessions) is not int or sections["data"].scan_retention_sessions < 1:
+        raise ValueError("data.scan_retention_sessions must be a positive integer")
     bad_setups = set(sections["setups"].enabled) - set(KNOWN_SETUPS)
     if bad_setups:
         raise ValueError(f"Unknown setups: {', '.join(sorted(bad_setups))}. Known: {', '.join(KNOWN_SETUPS)}")
