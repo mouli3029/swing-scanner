@@ -72,6 +72,19 @@ def health():
     return {"ok": True, "zerodha_configured": bool(os.getenv("KITE_API_KEY") and os.getenv("KITE_API_SECRET"))}
 
 
+@app.get("/api/ready")
+def readiness():
+    if not os.getenv("DATABASE_URL"):
+        raise HTTPException(503, "PostgreSQL is not configured.")
+    try:
+        from contextlib import closing
+        with closing(ledger.connect(cfg)) as db:
+            db.execute("SELECT 1").fetchone()
+    except Exception as exc:
+        raise HTTPException(503, "Database unavailable.") from exc
+    return {"database": "connected"}
+
+
 @app.get("/api/market")
 def market():
     return records(market_snapshot())
