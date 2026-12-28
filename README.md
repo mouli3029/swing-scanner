@@ -25,6 +25,14 @@ Render offers free web services with idle sleep and an ephemeral filesystem. Rai
 
 Portfolio news matches the public market feed locally against holdings. Headlines are rated using keywords and may be neutral or misclassified. The feed may miss relevant stories. No holding symbols are sent to the news provider.
 
+### Scan storage
+
+Dashboard scans download two years of prices into a temporary directory, calculate signals, save plans and scan metadata in `desk.sqlite3`, then remove the temporary directory. The two-year window supplies the indicator lookbacks, although EMA values can differ slightly from the ten-year CLI calculation. The CLI research workflow still uses its configured price cache.
+
+The database keeps the latest 20 scan sessions. **Backtest → Refresh outcomes** downloads daily bars for unresolved plans and records simulated fills, stops, targets and time exits. A latest quote alone cannot establish whether a stop or target was touched earlier. Current-day incomplete bars are excluded, so outcomes update after the daily bar is finalized. When both levels are touched in one daily bar, the simulation assumes the stop came first.
+
+Set `SWING_DATA_DIR` to a persistent volume directory on the host. SQLite files on an ephemeral filesystem disappear on restart. Existing CSV scan plans are imported when the database is first opened, and the original files are left in place.
+
 ## CLI and historical research
 
 Install Git and [uv](https://docs.astral.sh/uv/). With access to this private repository, run the following commands. If you already have a checkout, start with `uv sync` in the project root.

@@ -40,6 +40,11 @@ function App() {
   async function connect() {
     try { const { url } = await api('/zerodha/login'); window.location.assign(url); } catch(e) { setError(e.message); }
   }
+  async function refreshOutcomes() {
+    setBusy('Checking tracked prices'); setError('');
+    try { await api('/history/refresh', { method: 'POST' }); setHistory(await api('/history')); }
+    catch(e) { setError(e.message); } finally { setBusy(''); }
+  }
   const selected = scans.find(s => s.date === day) || scans[0];
   return <><header><div className="brand"><span className="logo">S</span><div>Swing Desk<small>Market workspace</small></div></div><button onClick={refresh} disabled={!!busy}>Refresh</button></header>
     <main><nav>{['Overview','Daily scan','Backtest','Portfolio'].map(t => <button key={t} className={tab === t ? 'active' : ''} onClick={() => {setTab(t);setError('');}}>{t}</button>)}</nav>
@@ -47,7 +52,7 @@ function App() {
     {tab === 'Overview' && <><h1>Market overview</h1><p className="muted">Latest available quotes and market headlines</p><section className="cards">{market.map(m => <article key={m.name}><span>{m.name}</span><strong>{number(m.value)}</strong><b className={m.change_pct >= 0 ? 'positive' : 'negative'}>{m.change_pct == null ? 'Unavailable' : (m.change_pct > 0 ? '+' : '') + number(m.change_pct) + '%'}</b><small>{m.timestamp ? new Date(m.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'No quote'}</small></article>)}</section>
       <h2>Market news</h2><div className="panel">{news.length ? news.map((n,i) => <div className="headline" key={i}><a href={n.link} target="_blank" rel="noreferrer">{n.title}</a><small>{n.source} · {n.published}</small></div>) : <p className="muted">No headlines available.</p>}</div></>}
     {tab === 'Daily scan' && <><div className="heading"><h1>Daily scan</h1><button className="primary" onClick={scan} disabled={!!busy}>Update and scan</button></div><p className="muted">Price updates may take several minutes.</p><div className="panel">{selected && <label>Session <select value={selected.date} onChange={e => setDay(e.target.value)}>{scans.map(s => <option key={s.date}>{s.date}</option>)}</select></label>}<Table rows={selected?.signals || []} columns={planCols}/></div></>}
-    {tab === 'Backtest' && <><h1>Recent signal outcomes</h1><p className="muted">Rolling 20 saved trading sessions</p><div className="panel"><Table rows={history} columns={[[ 'date','Session'],...planCols,['status','Status'],['r','Result (R)']]}/></div></>}
+    {tab === 'Backtest' && <><div className="heading"><h1>Recent signal outcomes</h1><button onClick={refreshOutcomes} disabled={!!busy}>Refresh outcomes</button></div><p className="muted">Rolling 20 saved trading sessions</p><div className="panel"><Table rows={history} columns={[[ 'date','Session'],...planCols,['status','Status'],['exit_date','Exit date'],['r','Result (R)']]}/></div></>}
     {tab === 'Portfolio' && <><div className="heading"><h1>Zerodha portfolio</h1><button className="primary" onClick={connect}>Connect Kite</button></div><p className="muted">Read-only holdings and positions</p>{portfolio ? <><div className="panel"><h2>Holdings</h2><Table rows={portfolio.holdings} columns={[[ 'tradingsymbol','Symbol'],['quantity','Qty'],['average_price','Average'],['last_price','Last price'],['pnl','P&L']]}/></div><div className="panel"><h2>Positions</h2><Table rows={portfolio.positions?.net || []} columns={[[ 'tradingsymbol','Symbol'],['quantity','Qty'],['last_price','Last price'],['pnl','P&L']]}/></div><h2>Portfolio news</h2><div className="panel">{portfolioNews.length ? portfolioNews.map((n,i) => <div className="headline" key={i}><b>{n.symbol} </b><b className={n.rating.toLowerCase()}>{n.rating}</b> {n.events.map(e => <b className="neutral" key={e}>{e} </b>)}<div><a href={n.link} target="_blank" rel="noreferrer">{n.title}</a></div><small>{n.published}</small></div>) : <p className="muted">No matching headlines in the current market feed.</p>}<small>Ratings use headline keywords and may be inaccurate.</small></div></> : <div className="panel">Connect your Kite account to view holdings.</div>}</>}
     </main></>;
 }

@@ -17,11 +17,9 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 
-from .backtest import track_saved_signals
+from . import ledger
 from .config import load_config
 from .market import market_snapshot, trending_news
-from .pipeline import update_all
-from .scan import load_scan, run_scan, signal_dates
 
 app = FastAPI(title="Swing Desk")
 app.add_middleware(CORSMiddleware, allow_origins=os.getenv("FRONTEND_ORIGIN", "http://localhost:5173").split(","),
@@ -65,21 +63,27 @@ def news():
 
 @app.get("/api/scans")
 def scans():
-    return [{"date": day, "meta": load_scan(cfg, day)[0], "signals": records(load_scan(cfg, day)[1])}
-            for day in signal_dates(cfg)]
+    return ledger.scans(cfg)
 
 
 @app.get("/api/history")
 def history():
-    return records(track_saved_signals(cfg))
+    return ledger.history(cfg)
+
+
+@app.post("/api/history/refresh")
+def refresh_history():
+    try:
+        return {"updated": ledger.refresh_outcomes(cfg)}
+    except Exception as exc:
+        raise HTTPException(503, "Price refresh failed. Try again later.") from exc
 
 
 def execute_scan(job: str, update: bool):
     try:
-        if update:
-            update_all(cfg)
-        result = run_scan(cfg)
-        jobs[job] = {"status": "done", "date": str(result.date.date())}
+        day = ledger.temporary_scan(cfg)
+        ledger.refresh_outcomes(cfg)
+        jobs[job] = {"status": "done", "date": day}
     except Exception as exc:
         jobs[job] = {"status": "error", "message": str(exc)}
 
