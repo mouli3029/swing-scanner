@@ -47,3 +47,24 @@ export function exportCsv(rows, columns, filename) {
   const a = document.createElement('a'); a.href = url; a.download = filename; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+export function portfolioSummary(rows) {
+  const invested = rows.reduce((s, r) => s + r.invested, 0);
+  const value = rows.reduce((s, r) => s + r.value, 0);
+  const pnl = rows.reduce((s, r) => s + r.pnl, 0);
+  let dayPnl = 0, previousValue = 0, complete = rows.length > 0;
+  for (const r of rows) {
+    const close = r.close_price == null ? NaN : Number(r.close_price);
+    const last = r.last_price == null ? NaN : Number(r.last_price);
+    const qty = Number(r.quantity);
+    if (!Number.isFinite(close) || close <= 0 || !Number.isFinite(last) || !Number.isFinite(qty)) {
+      complete = false; continue;
+    }
+    const change = r.day_change == null ? last - close : Number(r.day_change);
+    if (!Number.isFinite(change)) { complete = false; continue; }
+    dayPnl += change * qty;
+    previousValue += close * qty;
+  }
+  return { invested, value, pnl, returnPct: invested ? pnl / invested * 100 : null,
+    dayPnl: complete ? dayPnl : null, dayPct: complete && previousValue ? dayPnl / previousValue * 100 : null };
+}

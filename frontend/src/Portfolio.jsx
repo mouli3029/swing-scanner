@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Badge, ExportButton, Heading, Metric, Table } from './components';
-import { enrichHoldings, filterHoldings, number, percent, rupees, tone } from './data';
+import { enrichHoldings, filterHoldings, number, percent, portfolioSummary, rupees, tone } from './data';
 
 const columns = [
   { key:'tradingsymbol', label:'Symbol', render:v => <strong>{v}</strong> },
@@ -15,12 +15,11 @@ const columns = [
   { key:'weight', label:'Weight', numeric:true, render:v => percent(v).replace(/^\+/, '') },
 ];
 
-export default function Portfolio({ portfolio, metadata, metadataLoading, metadataError, portfolioError, news, newsError, connect, reload }) {
+export default function Portfolio({ portfolio, metadata, metadataLoading, metadataError, portfolioError, news, newsError, movers, moversError, connect, reload }) {
   const [query, setQuery] = useState(''), [cap, setCap] = useState('All'), [performance, setPerformance] = useState('All');
   const rows = useMemo(() => enrichHoldings(portfolio?.holdings || [], metadata), [portfolio, metadata]);
   const filtered = useMemo(() => filterHoldings(rows, { query, cap, performance }), [rows, query, cap, performance]);
-  const invested = rows.reduce((s,r) => s+r.invested, 0), value = rows.reduce((s,r) => s+r.value, 0);
-  const pnl = rows.reduce((s,r) => s+r.pnl, 0);
+  const { invested, value, pnl, returnPct, dayPnl, dayPct } = portfolioSummary(rows);
   const largest = [...rows].sort((a,b) => b.weight-a.weight)[0];
   function reset() { setQuery(''); setCap('All'); setPerformance('All'); }
   return <>
@@ -31,10 +30,29 @@ export default function Portfolio({ portfolio, metadata, metadataLoading, metada
     {!portfolio ? <section className="panel connect-panel"><h2>Connect your Kite account</h2><p>Sign in with Zerodha to view your read-only holdings and positions.</p>{portfolioError && <div className="error">{portfolioError}</div>}</section> : <>
       {portfolioError && <div className="error">{portfolioError}</div>}
       <section className="metrics">
-        <Metric label="Current value" value={rupees(value)} detail={rows.length + ' holdings'} />
-        <Metric label="Invested" value={rupees(invested)} />
-        <Metric label="Total P&L" value={rupees(pnl)} detail={percent(invested ? pnl / invested * 100 : null)} kind={tone(pnl)} />
-        <Metric label="Largest holding" value={largest?.tradingsymbol || '—'} detail={largest ? number(largest.weight) + '% of holdings' : ''} />
+        <Metric label="Invested value" value={rupees(invested)} detail={rows.length + ' holdings'} />
+        <Metric label="Current value" value={rupees(value)} detail={largest ? 'Largest: ' + largest.tradingsymbol : ''} />
+        <Metric label="Total profit / loss" value={<>{percent(returnPct)} <span className="metric-amount">({rupees(pnl)})</span></>} detail="Since purchase" kind={tone(pnl)} />
+        <Metric label="Today's change" value={<>{percent(dayPct)} {dayPnl != null && <span className="metric-amount">({rupees(dayPnl)})</span>}</>} detail={dayPnl == null ? 'Daily data unavailable' : 'Latest session vs previous close'} kind={tone(dayPct)} />
+      </section>
+      <section className="panel">
+        <div className="section-head"><div><h2>Today's portfolio movers</h2><p>Ranked by daily price change across your holdings.</p></div></div>
+        {moversError && <p className="error">{moversError}</p>}
+        {!movers && !moversError ? <p className="hint" role="status">Checking movers and recent news…</p> :
+          <div className="mover-grid">{[['gainer','Top gainer','positive'],['faller','Top faller','negative']].map(([key,label,kind]) => {
+            const mover = movers?.[key];
+            return <article className="mover-card" key={key}>
+              <div className="mover-label">{label}</div>
+              {mover ? <>
+                <div className="mover-title"><strong>{mover.symbol}</strong><Badge kind={kind}>{percent(mover.day_change_percentage)}</Badge></div>
+                <small>{mover.exchange} · Recent related news</small>
+                {mover.headlines.length ? mover.headlines.map((n,i) => <div className="headline" key={i}>
+                  <a href={n.link} target="_blank" rel="noreferrer">{n.title}</a><small>{n.source} · {new Date(n.published).toLocaleString('en-IN', {timeZone:'Asia/Kolkata'})} IST</small>
+                </div>) : <p className="hint">{mover.news_available ? 'No recent matching headline in the market feed.' : 'Market news feed unavailable.'}</p>}
+              </> : <p className="hint">No {key === 'gainer' ? 'gaining' : 'falling'} holding in the latest data.</p>}
+            </article>;
+          })}</div>}
+        <p className="hint">Related headlines may help explain a move. They do not confirm its cause.</p>
       </section>
       <section className="panel">
         <div className="section-head"><div><h2>Holdings</h2><p>{filtered.length} of {rows.length} holdings</p></div><ExportButton rows={filtered} columns={columns} name="kite-holdings.csv" /></div>

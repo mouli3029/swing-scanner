@@ -702,3 +702,12 @@ from `to_numpy()` (see §17).
 | `instrument_names(exchange, api_key, token)` | Caches equity names from the Kite exchange instrument CSV for one day in memory. Failed lookups briefly fall back to contextual ticker matching. |
 | `GET /api/history/prices` | Returns non-persisted latest prices for saved signals, preferring Kite LTP and falling back to delayed Yahoo intraday snapshots. |
 | React `enrichHoldings`, `filterHoldings`, `sortRows` | Calculate holdings value, return and weight, and support the portfolio filters and sortable tables. |
+
+## Personal Equity Manager portfolio overview
+
+| Function or route | Does |
+|---|---|
+| `daily_movers(holdings)` | Ranks positive and negative holdings by Kite's daily percentage change. |
+| `recent_mover_news(headlines, symbol, company, exchange)` | Locally matches the general market feed to holdings over the last 48 hours. No holding names are sent to the news provider. Headlines do not establish causation. |
+| `GET /api/portfolio/movers` | Returns the top daily gainer and faller with recent related headlines. |
+| React `portfolioSummary` | Totals invested value, current value and P&L. Daily P&L is quantity times daily price change, divided by the previous closing value for the percentage. Missing daily prices leave the daily total unavailable. |

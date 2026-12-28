@@ -22,9 +22,10 @@ from .config import load_config
 from .market import market_snapshot, trending_news
 from .news_matching import headline_mentions_symbol, instrument_names
 from .quotes import latest_prices
+from .portfolio_movers import daily_movers, recent_mover_news
 from .equity_metadata import equity_metadata
 
-app = FastAPI(title="Swing Desk")
+app = FastAPI(title="Personal Equity Manager")
 cfg = load_config()
 lock = threading.Lock()
 jobs: dict[str, dict] = {}
@@ -280,6 +281,36 @@ def portfolio_news(request: Request):
                 rating, events = classify_headline(title)
                 items.append({**item, "symbol": symbol, "rating": rating, "events": events})
     return items
+
+
+@app.get("/api/portfolio/movers")
+def portfolio_movers(request: Request):
+    holdings = portfolio(request)["holdings"]
+    token = session(request)["token"]
+    movers = daily_movers(holdings)
+    exchanges = {h.get("exchange", "NSE") for h in movers.values() if h}
+    names = {exchange: instrument_names(exchange, os.getenv("KITE_API_KEY", ""), token)
+             for exchange in exchanges}
+
+    try:
+        headlines = trending_news(40)
+        news_available = True
+    except requests.RequestException:
+        headlines = []
+        news_available = False
+
+    def detail(holding):
+        if not holding:
+            return None
+        symbol = holding["tradingsymbol"]
+        exchange = holding.get("exchange", "NSE")
+        company = names.get(exchange, {}).get(symbol, "")
+        related = recent_mover_news(headlines, symbol, company, exchange)
+        return {"symbol": symbol, "exchange": exchange, "day_change_percentage": holding["day_change_percentage"],
+                "headlines": related, "news_available": news_available}
+
+    return {key: detail(holding) for key, holding in movers.items()}
+
 
 
 dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"

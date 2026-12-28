@@ -71,6 +71,7 @@ function App() {
   const [portfolio, setPortfolio] = useState(null), [portfolioError, setPortfolioError] = useState('');
   const [metadata, setMetadata] = useState([]), [metadataLoading, setMetadataLoading] = useState(false), [metadataError, setMetadataError] = useState(false);
   const [prices, setPrices] = useState({}), [priceStatus, setPriceStatus] = useState('');
+  const [movers, setMovers] = useState(null), [moversError, setMoversError] = useState('');
   const [portfolioNews, setPortfolioNews] = useState([]), [newsError, setNewsError] = useState('');
   const [busy, setBusy] = useState(''), [error, setError] = useState('');
   const refresh = useCallback(async () => {
@@ -86,6 +87,8 @@ function App() {
     setPortfolioError(''); setMetadata([]); setMetadataError(false); setPortfolioNews([]); setNewsError('');
     try {
       const data = await api('/portfolio'); setPortfolio(data);
+      setMovers(null); setMoversError('');
+      api('/portfolio/movers').then(setMovers).catch(e => setMoversError(e.message));
       const symbols = [...new Set((data.holdings || []).map(h => h.tradingsymbol))].slice(0,100);
       if (symbols.length) {
         setMetadataLoading(true);
@@ -143,11 +146,11 @@ function App() {
   if (!access) return <main className="login"><form className="panel" onSubmit={async e => {
     e.preventDefault(); sessionStorage.setItem('desk_key', password);
     try { await api('/access', {method:'POST'}); setAccess(true); setError(''); } catch(err) { setError(err.message); }
-  }}><div className="eyebrow">Market workspace</div><h1>Swing Desk</h1><p>Enter your dashboard password to continue.</p>
+  }}><div className="eyebrow">Market workspace</div><h1>Personal Equity Manager</h1><p>Enter your dashboard password to continue.</p>
     <label>Dashboard password<input type="password" value={password} onChange={e => setPassword(e.target.value)} /></label>
     <button className="primary">Open dashboard</button>{error && <p className="error">{error}</p>}</form></main>;
   return <div className="app-shell">
-    <aside className="sidebar"><div className="brand"><span className="logo">S</span><div>Swing Desk<small>Market workspace</small></div></div>
+    <aside className="sidebar"><div className="brand"><span className="logo">P</span><div>Personal Equity Manager<small>Market workspace</small></div></div>
       <div className="nav-label">Workspace</div><nav aria-label="Main navigation">{pages.map((p,i) => <button key={p} className={tab === p ? 'nav-item active' : 'nav-item'} aria-current={tab === p ? 'page' : undefined} onClick={() => {setTab(p);setError('');}}><span aria-hidden="true">{icons[i]}</span>{p}</button>)}</nav>
       <div className="sidebar-foot">Read-only workspace</div>
     </aside>
@@ -157,7 +160,7 @@ function App() {
         {tab === 'Daily scan' && <RecordsView rows={selected?.signals || []} onAction={scan} busy={busy} selected={selected} setDay={setDay} scans={scans} />}
         {tab === 'Backtest' && <RecordsView history rows={pricedHistory} onAction={refreshOutcomes} busy={busy} priceStatus={priceStatus} refreshPrices={refreshPrices} />}
         {tab === 'Portfolio' && <Portfolio portfolio={portfolio} metadata={metadata} metadataLoading={metadataLoading} metadataError={metadataError}
-          portfolioError={portfolioError} news={portfolioNews} newsError={newsError} reload={loadPortfolio}
+          portfolioError={portfolioError} movers={movers} moversError={moversError} news={portfolioNews} newsError={newsError} reload={loadPortfolio}
           connect={() => window.location.assign(apiBase + '/api/zerodha/start')} />}
       </main>
     </div>

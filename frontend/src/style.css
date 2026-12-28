@@ -116,3 +116,12 @@ tbody tr:hover { background: #f6fafb }
   .market-card, .metric { padding: 12px }
   .filters { padding: 10px }
 }
+.mover-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px }
+.mover-card { padding: 15px; border: 1px solid var(--line); border-radius: 10px; background: #f8fafb; min-width: 0 }
+.mover-label { font-size: 12px; font-weight: 650; color: var(--muted) }
+.mover-title { display: flex; align-items: center; gap: 9px; margin: 7px 0 10px; flex-wrap: wrap }
+.mover-title strong { font-size: 21px; letter-spacing: -.03em }
+@media (max-width: 680px) { .mover-grid { grid-template-columns: 1fr } }
+.metric .metric-amount { font-size: .57em; font-weight: 600; letter-spacing: -.02em; white-space: nowrap }
+.brand > div { min-width: 0; line-height: 1.15 }
+.brand small { margin-top: 4px }

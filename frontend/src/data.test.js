@@ -21,3 +21,18 @@ test('sorting keeps missing values last in either direction', () => {
   assert.deepEqual(sortRows(rows,'v','desc').map(r => r.v), [10,2,null]);
   assert.equal(rows[0].v, null);
 });
+
+test('portfolio daily change is weighted by previous value', async () => {
+  const { portfolioSummary } = await import('./data.js');
+  const rows = enrichHoldings([
+    {quantity:2, average_price:90, last_price:110, close_price:100, day_change:10},
+    {quantity:1, average_price:190, last_price:180, close_price:200, day_change:-20}
+  ], []);
+  const summary = portfolioSummary(rows);
+  assert.equal(summary.invested, 370);
+  assert.equal(summary.value, 400);
+  assert.equal(summary.pnl, 30);
+  assert.equal(summary.dayPnl, 0);
+  assert.equal(summary.dayPct, 0);
+  assert.equal(portfolioSummary([{...rows[0], close_price:null}]).dayPct, null);
+});
