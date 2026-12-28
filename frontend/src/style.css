@@ -125,3 +125,34 @@ tbody tr:hover { background: #f6fafb }
 .metric .metric-amount { font-size: .57em; font-weight: 600; letter-spacing: -.02em; white-space: nowrap }
 .brand > div { min-width: 0; line-height: 1.15 }
 .brand small { margin-top: 4px }
+.symbol-link { border: 0; background: transparent; color: #086c86; padding: 0; min-height: 0; font-weight: 750; text-decoration: underline; text-underline-offset: 3px }
+.symbol-link:hover { background: transparent; color: var(--accent-dark) }
+.dialog-backdrop { position: fixed; inset: 0; z-index: 20; background: #132b3c99; display: grid; place-items: center; padding: 18px }
+.stock-dialog { background: white; border-radius: 16px; padding: 22px; width: min(1060px,100%); max-height: 94vh; overflow: auto; box-shadow: 0 20px 70px #10243255 }
+.dialog-head, .chart-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap }
+.dialog-head { margin-bottom: 18px }
+.chart-tools { margin-bottom: 12px }
+.range-buttons { display: flex; gap: 5px; flex-wrap: wrap }
+.range-buttons button { min-height: 32px; padding: 5px 10px }
+.range-buttons .selected { background: var(--accent); border-color: var(--accent); color: white }
+.check-label { flex-direction: row; align-items: center; gap: 7px }
+.check-label input { width: 16px; min-height: 16px; accent-color: var(--accent) }
+.chart-readout, .chart-legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--muted); align-items: center }
+.chart-readout { padding: 9px 4px }
+.candle-chart { width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: 9px; background: #fafcfd }
+.chart-axis { font-size: 11px; fill: #627386 }
+.chart-legend { margin: 9px 0 }
+.chart-legend span { display: flex; align-items: center; gap: 5px }
+.chart-legend i { width: 12px; height: 3px; border-radius: 2px }
+.detail-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-top: 16px }
+.detail-grid .panel { padding: 15px; margin: 0 }
+.detail-grid dl { margin: 8px 0 0 }
+.detail-grid dl div { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13px }
+.detail-grid dt { color: var(--muted) }
+.detail-grid dd { margin: 0; font-weight: 650; text-align: right }
+@media (max-width: 680px) {
+  .dialog-backdrop { padding: 6px }
+  .stock-dialog { padding: 12px; max-height: 96vh }
+  .detail-grid { grid-template-columns: 1fr }
+}
+.trade-select { max-width: 280px; margin: 0 0 12px }

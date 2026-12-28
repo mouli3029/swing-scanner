@@ -9,6 +9,7 @@ import threading
 import time
 from urllib.parse import urlencode
 from pathlib import Path
+from typing import Literal
 from fastapi.staticfiles import StaticFiles
 
 import pandas as pd
@@ -24,6 +25,7 @@ from .news_matching import headline_mentions_symbol, instrument_names
 from .quotes import latest_prices
 from .portfolio_movers import daily_movers, recent_mover_news
 from .equity_metadata import equity_metadata
+from .stock_analysis import chart_data, fundamentals, yahoo_symbol
 
 app = FastAPI(title="Personal Equity Manager")
 cfg = load_config()
@@ -37,7 +39,7 @@ handoffs: dict[str, tuple[str, float]] = {}
 @app.middleware("http")
 async def protect_dashboard(request: Request, call_next):
     from fastapi.responses import JSONResponse
-    protected = ("/api/scans", "/api/history", "/api/scan", "/api/portfolio", "/api/access")
+    protected = ("/api/scans", "/api/history", "/api/scan", "/api/portfolio", "/api/stock", "/api/access")
     if any(request.url.path == p or request.url.path.startswith(p + "/") for p in protected):
         password = os.getenv("DASHBOARD_PASSWORD", "")
         if password and not hmac.compare_digest(request.headers.get("x-desk-key", ""), password):
@@ -310,6 +312,31 @@ def portfolio_movers(request: Request):
                 "headlines": related, "news_available": news_available}
 
     return {key: detail(holding) for key, holding in movers.items()}
+
+
+
+@app.get("/api/stock/{symbol}/chart")
+def stock_chart(symbol: str, exchange: Literal["NSE", "BSE"] = "NSE"):
+    try:
+        yahoo_symbol(symbol, exchange)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    try:
+        return chart_data(symbol, exchange)
+    except Exception as exc:
+        raise HTTPException(503, "Chart data is currently unavailable.") from exc
+
+
+@app.get("/api/stock/{symbol}/fundamentals")
+def stock_fundamentals(symbol: str, exchange: Literal["NSE", "BSE"] = "NSE"):
+    try:
+        yahoo_symbol(symbol, exchange)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    try:
+        return fundamentals(symbol, exchange)
+    except Exception as exc:
+        raise HTTPException(503, "Fundamentals are currently unavailable.") from exc
 
 
 

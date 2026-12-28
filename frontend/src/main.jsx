@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import Portfolio from './Portfolio';
+import StockDetail from './StockDetail';
 import { Badge, ExportButton, Heading, Metric, Table } from './components';
 import { number, percent, rupees, tone } from './data';
 import './style.css';
@@ -28,7 +29,7 @@ const historyColumns = [{key:'date',label:'Session'}, ...planColumns.slice(0, 1)
 const pages = ['Overview','Daily scan','Backtest','Portfolio'];
 const icons = ['◫','⌕','▤','◉'];
 
-function RecordsView({ history = false, rows, onAction, busy, selected, setDay, scans, priceStatus, refreshPrices }) {
+function RecordsView({ history = false, rows, onAction, busy, selected, setDay, scans, priceStatus, refreshPrices, onSymbol }) {
   const [query, setQuery] = useState(''), [status, setStatus] = useState('All');
   const statuses = [...new Set(rows.map(r => r.status).filter(Boolean))].sort();
   const filtered = rows.filter(r => String(r.symbol || '').toLowerCase().includes(query.toLowerCase().trim()) && (status === 'All' || r.status === status));
@@ -47,7 +48,7 @@ function RecordsView({ history = false, rows, onAction, busy, selected, setDay, 
       </div>
       {history && <p className="hint" role="status">{priceStatus}</p>}
       {!history && <p className="hint">Updating prices and scanning may take several minutes.</p>}
-      <Table rows={filtered} columns={cols} initialSort={history ? 'date' : 'score'} empty="No matching records." />
+      <Table rows={filtered} columns={cols} onSymbol={r => onSymbol(r, history)} initialSort={history ? 'date' : 'score'} empty="No matching records." />
     </section>
   </>;
 }
@@ -65,6 +66,13 @@ function Overview({ market, news }) {
   </>;
 }
 function App() {
+  const [stock, setStock] = useState(null);
+  const closeStock = useCallback(() => setStock(null), []);
+  const openStock = useCallback((row, tracked = false) => {
+    const exchange = row.exchange || 'NSE';
+    if (!['NSE','BSE'].includes(exchange)) return;
+    setStock({symbol:row.symbol || row.tradingsymbol, exchange, trade:tracked ? row : null});
+  }, []);
   const [access, setAccess] = useState(false), [password, setPassword] = useState('');
   const [tab, setTab] = useState('Overview'), [market, setMarket] = useState([]), [news, setNews] = useState([]);
   const [scans, setScans] = useState([]), [history, setHistory] = useState([]), [day, setDay] = useState('');
@@ -157,13 +165,15 @@ function App() {
     <div className="content"><div className="topbar"><span>Workspace <b>/</b> {tab}</span><button onClick={refresh} disabled={!!busy}>↻ Refresh data</button></div>
       <main>{busy && <div role="status" className="notice">{busy}…</div>}{error && <div role="alert" className="error">{error}</div>}
         {tab === 'Overview' && <Overview market={market} news={news} />}
-        {tab === 'Daily scan' && <RecordsView rows={selected?.signals || []} onAction={scan} busy={busy} selected={selected} setDay={setDay} scans={scans} />}
-        {tab === 'Backtest' && <RecordsView history rows={pricedHistory} onAction={refreshOutcomes} busy={busy} priceStatus={priceStatus} refreshPrices={refreshPrices} />}
-        {tab === 'Portfolio' && <Portfolio portfolio={portfolio} metadata={metadata} metadataLoading={metadataLoading} metadataError={metadataError}
+        {tab === 'Daily scan' && <RecordsView onSymbol={openStock} rows={selected?.signals || []} onAction={scan} busy={busy} selected={selected} setDay={setDay} scans={scans} />}
+        {tab === 'Backtest' && <RecordsView history onSymbol={openStock} rows={pricedHistory} onAction={refreshOutcomes} busy={busy} priceStatus={priceStatus} refreshPrices={refreshPrices} />}
+        {tab === 'Portfolio' && <Portfolio onSymbol={openStock} portfolio={portfolio} metadata={metadata} metadataLoading={metadataLoading} metadataError={metadataError}
           portfolioError={portfolioError} movers={movers} moversError={moversError} news={portfolioNews} newsError={newsError} reload={loadPortfolio}
           connect={() => window.location.assign(apiBase + '/api/zerodha/start')} />}
       </main>
     </div>
+    {stock && <StockDetail key={stock.symbol+stock.exchange} selection={stock} api={api} close={closeStock}
+      availableTrades={stock.exchange === 'NSE' ? history.filter(r => r.symbol === stock.symbol) : []}/>}
   </div>;
 }
 createRoot(document.getElementById('root')).render(<App/>);

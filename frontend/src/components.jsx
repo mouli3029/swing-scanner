@@ -5,7 +5,7 @@ export function Badge({ children, kind = 'neutral' }) {
   return <span className={'badge ' + kind}>{children}</span>;
 }
 
-export function Table({ rows, columns, initialSort = '', initialDirection = 'desc', empty = 'No records yet.' }) {
+export function Table({ rows, columns, initialSort = '', initialDirection = 'desc', empty = 'No records yet.', onSymbol }) {
   const [sort, setSort] = useState(initialSort);
   const [direction, setDirection] = useState(initialDirection);
   const ordered = useMemo(() => sortRows(rows, sort, direction), [rows, sort, direction]);
@@ -18,7 +18,7 @@ export function Table({ rows, columns, initialSort = '', initialDirection = 'des
     <th key={c.key} className={c.numeric ? 'numeric' : ''} aria-sort={sort === c.key ? direction === 'asc' ? 'ascending' : 'descending' : 'none'}>
       <button className="sort-button" onClick={() => changeSort(c.key)}>{c.label}<span aria-hidden="true">{sort === c.key ? direction === 'asc' ? ' ↑' : ' ↓' : ' ↕'}</span></button>
     </th>)}</tr></thead><tbody>{ordered.map((r, i) => <tr key={r.id || (r.tradingsymbol || r.symbol || '') + ':' + i}>
-      {columns.map(c => <td key={c.key} className={c.numeric ? 'numeric' : ''}>{c.render ? c.render(r[c.key], r) : r[c.key] ?? '—'}</td>)}
+      {columns.map(c => <td key={c.key} className={c.numeric ? 'numeric' : ''}>{onSymbol && (!r.exchange || ['NSE','BSE'].includes(r.exchange)) && ['symbol','tradingsymbol'].includes(c.key) && r[c.key] ? <button className="symbol-link" onClick={() => onSymbol(r)}>{r[c.key]}</button> : c.render ? c.render(r[c.key], r) : r[c.key] ?? '—'}</td>)}
     </tr>)}</tbody></table></div>;
 }
 

@@ -711,3 +711,12 @@ from `to_numpy()` (see §17).
 | `recent_mover_news(headlines, symbol, company, exchange)` | Locally matches the general market feed to holdings over the last 48 hours. No holding names are sent to the news provider. Headlines do not establish causation. |
 | `GET /api/portfolio/movers` | Returns the top daily gainer and faller with recent related headlines. |
 | React `portfolioSummary` | Totals invested value, current value and P&L. Daily P&L is quantity times daily price change, divided by the previous closing value for the percentage. Missing daily prices leave the daily total unavailable. |
+
+## Stock detail view
+
+| Function or route | Does |
+|---|---|
+| `chart_data(symbol, exchange)` | Downloads two years of daily OHLCV via yfinance and computes EMA 20, EMA 50, SMA 200, RSI 14, ATR 14 and average volume. |
+| `fundamentals(symbol, exchange)` | Returns available valuation and financial metrics from Yahoo Finance, cached in memory for an hour. |
+| `GET /api/stock/{symbol}/chart` and `/fundamentals` | Protected, on-demand equity data for NSE or BSE. Only the public ticker is sent to Yahoo. |
+| React `StockDetail` | Displays daily candles, volume, moving averages, technicals and fundamentals. Saved simulation fill and exit dates highlight the corresponding candles locally. Broker holdings do not contain historical entry dates. |

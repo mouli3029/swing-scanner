@@ -15,7 +15,7 @@ const columns = [
   { key:'weight', label:'Weight', numeric:true, render:v => percent(v).replace(/^\+/, '') },
 ];
 
-export default function Portfolio({ portfolio, metadata, metadataLoading, metadataError, portfolioError, news, newsError, movers, moversError, connect, reload }) {
+export default function Portfolio({ portfolio, metadata, metadataLoading, metadataError, portfolioError, news, newsError, movers, moversError, connect, reload, onSymbol }) {
   const [query, setQuery] = useState(''), [cap, setCap] = useState('All'), [performance, setPerformance] = useState('All');
   const rows = useMemo(() => enrichHoldings(portfolio?.holdings || [], metadata), [portfolio, metadata]);
   const filtered = useMemo(() => filterHoldings(rows, { query, cap, performance }), [rows, query, cap, performance]);
@@ -44,7 +44,7 @@ export default function Portfolio({ portfolio, metadata, metadataLoading, metada
             return <article className="mover-card" key={key}>
               <div className="mover-label">{label}</div>
               {mover ? <>
-                <div className="mover-title"><strong>{mover.symbol}</strong><Badge kind={kind}>{percent(mover.day_change_percentage)}</Badge></div>
+                <div className="mover-title"><button className="symbol-link" onClick={() => onSymbol({symbol:mover.symbol, exchange:mover.exchange})}>{mover.symbol}</button><Badge kind={kind}>{percent(mover.day_change_percentage)}</Badge></div>
                 <small>{mover.exchange} · Recent related news</small>
                 {mover.headlines.length ? mover.headlines.map((n,i) => <div className="headline" key={i}>
                   <a href={n.link} target="_blank" rel="noreferrer">{n.title}</a><small>{n.source} · {new Date(n.published).toLocaleString('en-IN', {timeZone:'Asia/Kolkata'})} IST</small>
@@ -63,10 +63,10 @@ export default function Portfolio({ portfolio, metadata, metadataLoading, metada
           <button onClick={reset}>Clear filters</button>
         </div>
         <p className="hint">{metadataLoading ? 'Loading market-cap data… ' : ''}{metadataError ? 'Market-cap data unavailable. ' : ''}Indicative bands: large ≥ ₹20,000 cr, mid ≥ ₹5,000 cr, small below ₹5,000 cr. Unknown values are excluded from named bands.</p>
-        <Table rows={filtered} columns={columns} initialSort="value" empty="No holdings match your filters." />
+        <Table rows={filtered} columns={columns} onSymbol={onSymbol} initialSort="value" empty="No holdings match your filters." />
       </section>
       <section className="panel"><div className="section-head"><div><h2>Positions</h2><p>Current net positions from Kite</p></div></div>
-        <Table rows={portfolio.positions?.net || []} columns={[
+        <Table rows={portfolio.positions?.net || []} onSymbol={onSymbol} columns={[
           {key:'tradingsymbol',label:'Symbol'}, {key:'product',label:'Product'}, {key:'quantity',label:'Qty',numeric:true,render:number},
           {key:'last_price',label:'Last price',numeric:true,render:rupees}, {key:'pnl',label:'P&L',numeric:true,render:v => <span className={tone(v)}>{rupees(v)}</span>}
         ]} empty="No net positions." />
