@@ -174,4 +174,4 @@ def load_config(path: str | Path | None = None) -> Config:
     """Load settings. Data files live in a `data/` folder next to the config file."""
     config_path = Path(path or os.environ.get("SWING_CONFIG", "config.toml")).resolve()
     raw = tomllib.loads(config_path.read_text()) if config_path.exists() else {}
-    return parse_config(raw, data_dir=config_path.parent / "data")
+    return parse_config(raw, data_dir=Path(os.environ.get("SWING_DATA_DIR", config_path.parent / "data")).resolve())

@@ -5,3 +5,6 @@ __pycache__/
 data/
 
 .daily-env/
+.env
+node_modules/
+frontend/dist/

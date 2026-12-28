@@ -4,7 +4,28 @@ After the market closes, the scanner checks NSE stocks for a high-volume breakou
 
 [Trading formula](docs/FORMULA.md) · [Strategy comparisons](docs/FORMULA_RESEARCH.md) · [Configuration](config.toml)
 
-## Quick start
+## Swing Desk dashboard
+
+The dashboard uses React, Vite and FastAPI. The Python scanner and CLI remain available. The Streamlit app has been removed.
+
+```sh
+uv sync --locked
+npm ci --prefix frontend
+uv run uvicorn swing_scanner.api:app --reload --port 8000
+```
+
+In another terminal run `npm run dev --prefix frontend` and open `http://localhost:5173`.
+For local Kite login set `COOKIE_SECURE=false`, `FRONTEND_ORIGIN=http://localhost:5173`, `KITE_API_KEY` and `KITE_API_SECRET` in your server environment. Register the backend callback URL with Kite. Keep secrets out of Git.
+
+### Hosting
+
+Both `render.yaml` and `railway.json` build the React app and serve it from FastAPI on one origin. Set `FRONTEND_ORIGIN` to the deployed HTTPS origin and register `https://YOUR-HOST/api/zerodha/callback` in the Kite developer console. Set Kite credentials as server environment secrets. Login sessions are held in memory and require reconnecting after restarts. Kite tokens expire daily.
+
+Render offers free web services with idle sleep and an ephemeral filesystem. Railway offers a free plan with a monthly resource allowance and sleeping services. See [Render free services](https://render.com/docs/free) and [Railway pricing](https://docs.railway.com/pricing). Large scans may exceed free memory or runtime allowances. For durable 20-session history configure persistent storage and set `SWING_DATA_DIR` to its mounted directory. Free instances may lack persistent disks. The initial price download can take minutes.
+
+Portfolio news matches the public market feed locally against holdings. Headlines are rated using keywords and may be neutral or misclassified. The feed may miss relevant stories. No holding symbols are sent to the news provider.
+
+## CLI and historical research
 
 Install Git and [uv](https://docs.astral.sh/uv/). With access to this private repository, run the following commands. If you already have a checkout, start with `uv sync` in the project root.
 
@@ -14,38 +35,10 @@ cd swing-scanner
 uv sync --locked
 uv run swing daily
 uv run swing backtest
-uv run streamlit run app.py
 ```
 
-### Host the scanner
-
-GitHub Pages is static hosting and cannot run this Python scanner or download
-market data. The supported hosted option is Streamlit Community Cloud.
-
-1. Open [share.streamlit.io](https://share.streamlit.io) and sign in with the
-   GitHub account that owns `mouli3029/swing-scanner`.
-2. Create an app from the private repository, branch `main`, with main file
-   `app.py`.
-3. Deploy. Streamlit installs the dependencies from `requirements.txt`.
-
-When stored price data is present, opening the page runs one fresh scan and
-shows a loader while it works. A new hosted instance has no generated `data/`
-folder because that folder is intentionally excluded from Git. Use **Update
-prices and scan** once after the first deployment to download the initial price
-history. Subsequent page opens scan the stored history. Hosted instances can
-restart, so treat generated data as a cache rather than permanent storage.
-
-Open [localhost:8501](http://localhost:8501). **Daily scan** shows the latest scan, **Signal history** tracks saved signals, and **Backtest** shows the last simulation. Press Ctrl+C to stop the dashboard.
-
-The first daily run downloads up to ten years of prices from Yahoo Finance and fills recent gaps from NSE daily reports. Allow several minutes and an internet connection. Generated files stay in `data/` on your machine.
-
-## Daily use
-
-On macOS, double-click `Daily Scanner.command` after setup to open [the daily page](http://127.0.0.1:8517). Keep its Terminal window open while using the app. Press Ctrl+C there to stop it.
-
-Select **Update prices and scan** after 18:00 IST to run the same workflow as `uv run swing daily`. Check the trading session and skipped count before using the list. **Scan stored prices** reapplies the current settings to cached prices. Use the sidebar to change position sizing or filters and **Download trade plans** to save the visible rows as CSV.
-
-Each scan saves only the latest session. Running it again for the same session replaces that scan.
+The first daily run can download ten years of prices and take several minutes.
+Use **Daily scan → Update and scan** after the close. The latest 20 saved sessions appear in Backtest.
 
 | Command | Purpose |
 |---|---|

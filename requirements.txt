@@ -3,5 +3,6 @@ pandas>=2.2
 plotly>=5.20
 pyarrow>=15
 requests>=2.31
-streamlit>=1.35
+fastapi>=0.115
+uvicorn>=0.30
 yfinance>=0.2.50
