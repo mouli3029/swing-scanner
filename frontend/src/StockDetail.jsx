@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { number, percent, rupees } from './data';
+import { tradeMarkers } from './chartData';
 
 const ranges = { '1M': 22, '3M': 66, '6M': 132, '1Y': 252, '2Y': 504 };
 const averages = [{key:'ema20',label:'EMA 20',color:'#087d73'}, {key:'ema50',label:'EMA 50',color:'#d28b28'},
@@ -22,12 +23,13 @@ function CandleChart({ candles, trade, range, showAverages }) {
   }, [visible, showAverages]);
   if (!chart) return <p className="empty">No candles available.</p>;
   const {W,H,left,right,top,bottom,width,step,min,max,x,y,maxVol} = chart;
-  const marks = [{date:trade?.fill_date,label:'Entry',color:'#087d73'}, {date:trade?.exit_date,label:'Exit',color:'#b33d4d'}];
-  const selected = visible[hover ?? visible.length-1] || visible[visible.length-1];
+  const marks = tradeMarkers(trade);
+  const selected = visible[hover?.index ?? visible.length-1] || visible[visible.length-1];
   const bodyWidth = Math.max(1, Math.min(14, step*.62));
   return <>
     <div className="chart-readout"><b>{selected.date}</b> <span>O {number(selected.open)}</span><span>H {number(selected.high)}</span>
       <span>L {number(selected.low)}</span><span>C {number(selected.close)}</span><span>Vol {number(selected.volume)}</span></div>
+    <div className="chart-container" onPointerLeave={() => setHover(null)}>
     <svg className="candle-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Daily candlestick chart with volume and trade markers">
       {[0,1,2,3,4].map(i => {
         const v = min + (max-min)*i/4, yy = y(v);
@@ -42,7 +44,7 @@ function CandleChart({ candles, trade, range, showAverages }) {
           <line x1={x(i)} x2={x(i)} y1={y(c.high)} y2={y(c.low)} stroke={color} strokeWidth="1.3"/>
           <rect x={x(i)-bodyWidth/2} y={yy} width={bodyWidth} height={height} fill={color} rx=".6"/>
           <rect x={x(i)-bodyWidth/2} y={316-volHeight} width={bodyWidth} height={volHeight} fill={color} opacity=".55"/>
-          <rect x={x(i)-step/2} y={top} width={step} height={296} fill="transparent" onPointerEnter={() => setHover(i)}/>
+
         </g>;
       })}
       {showAverages && averages.map(a => {
@@ -67,8 +69,29 @@ function CandleChart({ candles, trade, range, showAverages }) {
         const i = Math.round(j*(visible.length-1)/Math.max(1,Math.min(5,visible.length)-1));
         return <text key={j} x={x(i)} y={340} textAnchor={j === 0 ? 'start' : j === 4 ? 'end' : 'middle'} className="chart-axis">{visible[i].date.slice(5)}</text>;
       })}
-      <text x={left+3} y={286} className="chart-axis">Volume</text>
+      <text x={left+3} y={286} className="chart-axis" pointerEvents="none">Volume</text>
+      {hover && <line x1={x(hover.index)} x2={x(hover.index)} y1={top} y2={316} stroke="#7a91a2" strokeDasharray="3 3" pointerEvents="none"/>}
+      {visible.map((c,i) => <g key={'hover-'+c.date}>
+        <rect x={x(i)-step/2} y={top} width={step} height={bottom-top} fill="transparent"
+          onPointerEnter={() => setHover({index:i, kind:'candle'})} onPointerDown={() => setHover({index:i, kind:'candle'})}>
+          <title>{c.date + ' · Open '+number(c.open)+' · High '+number(c.high)+' · Low '+number(c.low)+' · Close '+number(c.close)}</title>
+        </rect>
+        <rect x={x(i)-step/2} y={bottom+2} width={step} height={46} fill="transparent"
+          onPointerEnter={() => setHover({index:i, kind:'volume'})} onPointerDown={() => setHover({index:i, kind:'volume'})}>
+          <title>{c.date+' · Volume '+number(c.volume)}</title>
+        </rect>
+      </g>)}
     </svg>
+    {hover && <div className="chart-tooltip" role="tooltip" style={{left:(x(hover.index)/W*100)+'%', top:hover.kind === 'volume' ? 'auto' : '10px', bottom:hover.kind === 'volume' ? '44px' : 'auto', transform:hover.index > visible.length/2 ? 'translateX(-100%)' : 'none'}}>
+      <strong>{selected.date} · {hover.kind === 'volume' ? 'Volume' : 'Daily candle'}</strong>
+      {hover.kind === 'volume' ? <div>Traded volume <b>{number(selected.volume)}</b></div> : <>
+        {[['Open',selected.open],['High',selected.high],['Low',selected.low],['Close',selected.close]].map(([label,value]) =>
+          <div key={label}>{label}<b>{rupees(value)}</b></div>)}
+        <div>Volume<b>{number(selected.volume)}</b></div>
+        {marks.filter(m => m.date === selected.date).map(m => <div key={m.label}>{m.label}<b>{m.price == null ? 'Recorded' : rupees(m.price)}</b></div>)}
+      </>}
+    </div>}
+    </div>
   </>;
 }
 
@@ -103,7 +126,7 @@ export default function StockDetail({ selection, api, close, availableTrades = [
   }, [close]);
   useEffect(() => {
     if (!chart || !trade) return;
-    const dates = [trade.fill_date, trade.exit_date].filter(Boolean);
+    const dates = tradeMarkers(trade).map(m => m.date);
     if (!dates.length) return;
     const first = chart.candles.findIndex(c => c.date >= dates.slice().sort()[0]);
     if (first < 0) return;
@@ -118,7 +141,7 @@ export default function StockDetail({ selection, api, close, availableTrades = [
     ['P/E (trailing)',number(fund?.pe)],['P/B',number(fund?.pb)],['EPS (trailing)',rupees(fund?.eps)],
     ['Return on equity',pct(fund?.roe)],['Debt / equity',fund?.debt_equity_pct == null ? '—' : number(fund.debt_equity_pct/100)+'×'],
     ['Revenue growth',pct(fund?.revenue_growth)]];
-  const marks = [trade?.fill_date && 'Simulated entry: '+trade.fill_date, trade?.exit_date && 'Simulated exit: '+trade.exit_date].filter(Boolean);
+  const marks = tradeMarkers(trade).map(m => 'Simulated '+m.label.toLowerCase()+': '+m.date);
   return <div className="dialog-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) close(); }}>
     <section className="stock-dialog" role="dialog" aria-modal="true" aria-labelledby="stock-title">
       <div className="dialog-head"><div><div className="eyebrow">{exchange} · Equity details</div><h1 id="stock-title">{symbol}</h1>
