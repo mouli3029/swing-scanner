@@ -68,7 +68,7 @@ function CandleChart({ candles, trade, range, showAverages }) {
       </div>
       <small>{visible[0]?.date} – {visible[visible.length-1]?.date} · {window.count} candles</small>
     </div>
-    <div className="chart-readout"><b>{selected.date}</b> <span>O {number(selected.open)}</span><span>H {number(selected.high)}</span>
+    <div className="chart-readout"><b>{selected.date}{selected.partial ? ' · In progress' : ''}</b> <span>O {number(selected.open)}</span><span>H {number(selected.high)}</span>
       <span>L {number(selected.low)}</span><span>C {number(selected.close)}</span><span className={tone(changes.pricePct)}>Price {percent(changes.pricePct)}</span>
       <span>Vol {number(selected.volume)}</span><span className={tone(changes.volumePct)}>Volume {percent(changes.volumePct)}</span></div>
     <div className="chart-container" onPointerLeave={() => setHover(null)}>
@@ -126,7 +126,7 @@ function CandleChart({ candles, trade, range, showAverages }) {
       </g>)}
     </svg>
     {hover && <div className="chart-tooltip" role="tooltip" style={{left:(x(hover.index)/W*100)+'%', top:hover.kind === 'volume' ? 'auto' : '10px', bottom:hover.kind === 'volume' ? '44px' : 'auto', transform:hover.index > visible.length/2 ? 'translateX(-100%)' : 'none'}}>
-      <strong>{selected.date} · {hover.kind === 'volume' ? 'Volume' : 'Daily candle'}</strong>
+      <strong>{selected.date}{selected.partial ? ' · In progress' : ''} · {hover.kind === 'volume' ? 'Volume' : 'Daily candle'}</strong>
       {hover.kind === 'volume' ? <><div>Traded volume <b>{number(selected.volume)}</b></div>
         <div>Daily change <b className={'change-'+tone(changes.volumePct)}>{percent(changes.volumePct)}</b></div></> : <>
         {[['Open',selected.open],['High',selected.high],['Low',selected.low],['Close',selected.close]].map(([label,value]) =>
@@ -144,7 +144,7 @@ function CandleChart({ candles, trade, range, showAverages }) {
           setViewport(candleWindow(candles.length, window.count, Number(e.target.value)));setHover(null);
         }}/>
     </label>
-    <p className="hint">Drag the chart or use the slider to browse older candles. Price and volume changes compare with the previous trading candle. Up to two years of available daily history.</p>
+    <p className="hint">Drag the chart or use the slider to browse older candles. Price changes compare with the previous trading session. Volume changes compare completed sessions. Missing comparisons show —. Up to two years of available daily history.</p>
   </>;
 }
 
@@ -211,6 +211,8 @@ export default function StockDetail({ selection, api, close, availableTrades = [
       </label>}
       {chartError ? <p className="error">{chartError}</p> : !chart ? <p role="status" className="hint">Loading candles…</p> :
         <CandleChart candles={chart.candles} trade={trade} range={range} showAverages={showAverages}/>}
+      {chart?.warnings?.map(message => <p className="notice" role="status" key={message}>{message}</p>)}
+      {chart?.repaired_sessions?.length > 0 && <p className="hint">Recovered {chart.repaired_sessions.length} missing session(s) from NSE daily reports.</p>}
       {showAverages && <div className="chart-legend">{averages.map(a => <span key={a.key}><i style={{background:a.color}}/>{a.label}</span>)}</div>}
       {marks.length ? <p className="hint">{marks.join(' · ')}. Boxes mark the corresponding daily candles when visible.</p> :
         <p className="hint">No saved entry or exit dates for this view. Open a backtest row with a recorded fill or exit to see its markers.</p>}

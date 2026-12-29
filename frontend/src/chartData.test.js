@@ -34,3 +34,16 @@ test('daily price and volume changes use previous trading candle', async () => {
   assert.deepEqual(dailyChanges(candles,0), {pricePct:null,volumePct:null});
   assert.equal(dailyChanges([{close:0,volume:0},candles[1]],1).volumePct, null);
 });
+
+test('daily changes reject missing sessions and partial volume', async () => {
+  const { dailyChanges } = await import('./chartData.js');
+  const bars = [
+    {date:'2026-12-24',close:100,volume:1000},
+    {date:'2026-12-29',close:110,volume:100,previous_session:'2026-12-28',partial:true}
+  ];
+  assert.deepEqual(dailyChanges(bars,1), {pricePct:null,volumePct:null});
+  assert.deepEqual(dailyChanges(bars.map(({previous_session,...r}) => r),1), {pricePct:null,volumePct:null});
+  bars[1].previous_session = '2026-12-24';
+  assert.ok(Math.abs(dailyChanges(bars,1).pricePct-10) < 1e-10);
+  assert.equal(dailyChanges(bars,1).volumePct,null);
+});
