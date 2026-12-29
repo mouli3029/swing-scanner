@@ -38,7 +38,7 @@ portfolio endpoints. Enter it in the dashboard when opening the page.
 
 Both `render.yaml` and `railway.json` build the React app and serve it from FastAPI on one origin. Set `FRONTEND_ORIGIN` to the deployed HTTPS origin and register `https://YOUR-HOST/api/zerodha/callback` in the Kite developer console. Set Kite credentials as server environment secrets. Login sessions are held in memory and require reconnecting after restarts. Kite tokens expire daily.
 
-Render offers free web services with idle sleep and an ephemeral filesystem. Railway offers a free plan with a monthly resource allowance and sleeping services. See [Render free services](https://render.com/docs/free) and [Railway pricing](https://docs.railway.com/pricing). Large scans may exceed free memory or runtime allowances. For durable 20-session history configure persistent storage and set `SWING_DATA_DIR` to its mounted directory. Free instances may lack persistent disks. The initial price download can take minutes.
+Render offers free web services with idle sleep and an ephemeral filesystem. Railway offers a free plan with a monthly resource allowance and sleeping services. See [Render free services](https://render.com/docs/free) and [Railway pricing](https://docs.railway.com/pricing). Large scans may exceed free memory or runtime allowances. For durable 100-session history configure persistent storage and set `SWING_DATA_DIR` to its mounted directory. Free instances may lack persistent disks. The initial price download can take minutes.
 
 Portfolio news matches the public market feed locally against holdings. Headlines are rated using keywords and may be neutral or misclassified. The feed may miss relevant stories. No holding symbols are sent to the news provider.
 
@@ -46,7 +46,7 @@ Portfolio news matches the public market feed locally against holdings. Headline
 
 Dashboard scans download two years of prices into a temporary directory, calculate signals, save plans and scan metadata in `desk.sqlite3`, then remove the temporary directory. The two-year window supplies the indicator lookbacks, although EMA values can differ slightly from the ten-year CLI calculation. The CLI research workflow still uses its configured price cache.
 
-The database keeps the latest 20 scan sessions. **Backtest → Refresh outcomes** downloads daily bars for unresolved plans and records simulated fills, stops, targets and time exits. A latest quote alone cannot establish whether a stop or target was touched earlier. Current-day incomplete bars are excluded, so outcomes update after the daily bar is finalized. When both levels are touched in one daily bar, the simulation assumes the stop came first.
+The database keeps the latest 100 scan sessions. Backtest also shows permanent monthly simulated win/loss records, grouped by exit month and calculated after configured transaction costs. Completed results survive scan pruning, and unresolved older plans continue tracking outside the visible history. Monthly averages are per-trade statistics, not portfolio returns. Previously deleted outcomes cannot be reconstructed automatically. **Backtest → Refresh outcomes** downloads daily bars for unresolved plans and records simulated fills, stops, targets and time exits. A latest quote alone cannot establish whether a stop or target was touched earlier. Current-day incomplete bars are excluded, so outcomes update after the daily bar is finalized. When both levels are touched in one daily bar, the simulation assumes the stop came first.
 
 Set `SWING_DATA_DIR` to a persistent volume directory on the host. SQLite files on an ephemeral filesystem disappear on restart. Existing CSV scan plans are imported when the database is first opened, and the original files are left in place.
 
@@ -75,7 +75,7 @@ uv run swing backtest
 ```
 
 The first daily run can download ten years of prices and take several minutes.
-Use **Daily scan → Update and scan** after the close. The latest 20 saved sessions appear in Backtest.
+Use **Daily scan → Update and scan** after the close. The latest 100 saved sessions appear in Backtest.
 
 | Command | Purpose |
 |---|---|

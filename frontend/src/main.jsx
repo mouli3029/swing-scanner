@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import Portfolio from './Portfolio';
 import StockDetail from './StockDetail';
+import MonthlyPerformance from './MonthlyPerformance';
 import { Badge, ExportButton, Heading, Metric, Table } from './components';
 import { number, percent, rupees, tone } from './data';
 import './style.css';
@@ -29,16 +30,17 @@ const historyColumns = [{key:'date',label:'Session'}, ...planColumns.slice(0, 1)
 const pages = ['Overview','Daily scan','Backtest','Portfolio'];
 const icons = ['◫','⌕','▤','◉'];
 
-function RecordsView({ history = false, rows, onAction, busy, selected, setDay, scans, priceStatus, refreshPrices, onSymbol }) {
+function RecordsView({ history = false, rows, onAction, busy, selected, setDay, scans, priceStatus, refreshPrices, onSymbol, monthlyData }) {
   const [query, setQuery] = useState(''), [status, setStatus] = useState('All');
   const statuses = [...new Set(rows.map(r => r.status).filter(Boolean))].sort();
   const filtered = rows.filter(r => String(r.symbol || '').toLowerCase().includes(query.toLowerCase().trim()) && (status === 'All' || r.status === status));
   const cols = history ? historyColumns : planColumns;
   return <>
-    <Heading eyebrow="Trade research" title={history ? 'Backtest outcomes' : 'Daily scan'} description={history ? 'Track outcomes across the last 20 saved sessions.' : 'Review saved setups and their planned entry, stop and target.'}>
+    <Heading eyebrow="Trade research" title={history ? 'Backtest outcomes' : 'Daily scan'} description={history ? 'Track outcomes across the latest '+(monthlyData?.retention_sessions || 100)+' saved trading sessions.' : 'Review saved setups and their planned entry, stop and target.'}>
       {history && <button onClick={refreshPrices}>Refresh prices</button>}
       <button className="primary" onClick={onAction} disabled={!!busy}>{history ? 'Refresh outcomes' : 'Update and scan'}</button>
     </Heading>
+    {history && <MonthlyPerformance data={monthlyData}/>}
     <section className="panel">
       <div className="section-head"><div><h2>{history ? 'Tracked signals' : 'Scan results'}</h2><p>{filtered.length} records</p></div><ExportButton rows={filtered} columns={cols} name={history ? 'signal-outcomes.csv' : 'scan-results.csv'} /></div>
       <div className="filters">
@@ -75,6 +77,7 @@ function App() {
   }, []);
   const [access, setAccess] = useState(false), [password, setPassword] = useState('');
   const [tab, setTab] = useState('Overview'), [market, setMarket] = useState([]), [news, setNews] = useState([]);
+  const [monthlyData, setMonthlyData] = useState(null);
   const [scans, setScans] = useState([]), [history, setHistory] = useState([]), [day, setDay] = useState('');
   const [portfolio, setPortfolio] = useState(null), [portfolioError, setPortfolioError] = useState('');
   const [metadata, setMetadata] = useState([]), [metadataLoading, setMetadataLoading] = useState(false), [metadataError, setMetadataError] = useState(false);
@@ -84,8 +87,8 @@ function App() {
   const [busy, setBusy] = useState(''), [error, setError] = useState('');
   const refresh = useCallback(async () => {
     setBusy('Refreshing dashboard'); setError('');
-    const results = await Promise.allSettled([api('/market'),api('/news'),api('/scans'),api('/history')]);
-    [setMarket,setNews,setScans,setHistory].forEach((set,i) => { if (results[i].status === 'fulfilled') set(results[i].value); });
+    const results = await Promise.allSettled([api('/market'),api('/news'),api('/scans'),api('/history'),api('/history/monthly')]);
+    [setMarket,setNews,setScans,setHistory,setMonthlyData].forEach((set,i) => { if (results[i].status === 'fulfilled') set(results[i].value); });
     const failures = results.filter(r => r.status === 'rejected');
     if (failures.length) setError(failures.map(r => r.reason.message).join(' · '));
     setBusy('');
@@ -131,7 +134,7 @@ function App() {
         if (state.status === 'error') throw new Error(state.message);
         if (state.status === 'done') break;
       }
-      setDay(''); const [s,h] = await Promise.all([api('/scans'),api('/history')]); setScans(s); setHistory(h);
+      setDay(''); const [s,h,m] = await Promise.all([api('/scans'),api('/history'),api('/history/monthly')]); setScans(s); setHistory(h); setMonthlyData(m);
     } catch(e) { setError(e.message); } finally { setBusy(''); }
   }
   const refreshPrices = useCallback(async () => {
@@ -146,7 +149,7 @@ function App() {
   }, [access, tab, refreshPrices]);
   async function refreshOutcomes() {
     setBusy('Checking tracked prices'); setError('');
-    try { await api('/history/refresh', {method:'POST'}); setHistory(await api('/history')); await refreshPrices(); }
+    try { await api('/history/refresh', {method:'POST'}); const [h,m] = await Promise.all([api('/history'),api('/history/monthly')]); setHistory(h); setMonthlyData(m); await refreshPrices(); }
     catch(e) { setError(e.message); } finally { setBusy(''); }
   }
   const pricedHistory = useMemo(() => history.map(r => ({...r, ltp: prices[r.symbol]?.ltp ?? null, ltp_source: prices[r.symbol]?.source, ltp_as_of: prices[r.symbol]?.as_of})), [history, prices]);
@@ -166,7 +169,7 @@ function App() {
       <main>{busy && <div role="status" className="notice">{busy}…</div>}{error && <div role="alert" className="error">{error}</div>}
         {tab === 'Overview' && <Overview market={market} news={news} />}
         {tab === 'Daily scan' && <RecordsView onSymbol={openStock} rows={selected?.signals || []} onAction={scan} busy={busy} selected={selected} setDay={setDay} scans={scans} />}
-        {tab === 'Backtest' && <RecordsView history onSymbol={openStock} rows={pricedHistory} onAction={refreshOutcomes} busy={busy} priceStatus={priceStatus} refreshPrices={refreshPrices} />}
+        {tab === 'Backtest' && <RecordsView history monthlyData={monthlyData} onSymbol={openStock} rows={pricedHistory} onAction={refreshOutcomes} busy={busy} priceStatus={priceStatus} refreshPrices={refreshPrices} />}
         {tab === 'Portfolio' && <Portfolio onSymbol={openStock} portfolio={portfolio} metadata={metadata} metadataLoading={metadataLoading} metadataError={metadataError}
           portfolioError={portfolioError} movers={movers} moversError={moversError} news={portfolioNews} newsError={newsError} reload={loadPortfolio}
           connect={() => window.location.assign(apiBase + '/api/zerodha/start')} />}

@@ -115,6 +115,11 @@ def history():
 
 
 
+@app.get("/api/history/monthly")
+def monthly_history():
+    return ledger.monthly_history(cfg)
+
+
 @app.get("/api/history/prices")
 def history_prices(request: Request):
     rows = ledger.history(cfg)

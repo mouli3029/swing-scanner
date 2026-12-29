@@ -69,6 +69,7 @@ The shared stop percentage must be numeric and strictly between 0 and 100.
 | `universe.min_avg_traded_value_cr` | 10 | ₹ Cr | `setups.trend_filter` |
 | `universe.require_market_uptrend` | false | bool | `setups.trend_filter` |
 | `data.history_years` | 10 | years | `data.update_prices` |
+| `data.scan_retention_sessions` | 100 | saved sessions | Ledger and CSV scan-detail retention |
 | `data.batch_size` | 50 | tickers per request | `data.update_prices` |
 | `setups.enabled` | `["volume_surge"]` | names from `KNOWN_SETUPS` | `setups.evaluate` |
 | `volume_surge.volume_lookback` | 40 | previous sessions | `features.add_indicators` (`vol_avg_surge`) |
@@ -720,3 +721,53 @@ from `to_numpy()` (see §17).
 | `fundamentals(symbol, exchange)` | Returns available valuation and financial metrics from Yahoo Finance, cached in memory for an hour. |
 | `GET /api/stock/{symbol}/chart` and `/fundamentals` | Protected, on-demand equity data for NSE or BSE. Only the public ticker is sent to Yahoo. |
 | React `StockDetail` | Displays daily candles, volume, moving averages, technicals and fundamentals. Saved simulation entry and exit dates independently highlight their candles locally. Candle tooltips show OHLC and volume, and volume bars have separate hover details. Zoom buttons, chart dragging, older/newer buttons and a history slider navigate the available two-year candle window. Price and volume percent changes require the expected previous trading session, including outside the visible window. Gaps and zero reference values display as unavailable. Full-day volume changes are suppressed for partial candles. Unresolved gaps and partial sessions are labelled in the chart. Broker holdings do not contain historical entry dates. |
+
+
+## Consolidation breakout research
+
+This comparison leaves the production scanner and its settings unchanged. The offline script
+reads cached universe and prices directly, without refreshing NSE or Yahoo data. Results go to
+research/results/consolidation rather than data/.
+
+| Function or file | Does |
+|---|---|
+| research/consolidation.toml and research/consolidation_range14.toml | Declare the original 8% and requested 14% base-range experiments. Other momentum, volume, confirmation and execution settings are identical. |
+| consolidation_signals(frame, cfg, settings) | Uses the completed prior base, prior momentum and current breakout close/volume. Future prices cannot change a historical signal. |
+| simulate_candidate(symbol, frame, cfg, settings, target_mode, entry_mode) | Reuses the package execution simulator. Buys after confirmation, using the next-session buy-stop or next open. Nominal stop is 2.5%, with tick rounding and gap execution. |
+| metrics(trades, variant, period) | Reports fill rate, after-cost win rate, average R, net percentage return, R profit factor and R drawdown. |
+| research/compare_consolidation.py | Runs the baseline, candidates, exit and window checks, and repeats the package baseline to verify it is unchanged. The --settings argument selects an experiment TOML and --output keeps its results separate. |
+
+
+## Staged-exit research
+
+| Function or file | Does |
+|---|---|
+| research/staged_exits.toml | Defines +7%, +12%, +20% targets, original-quantity sale fractions 50%, 25%, 25%, and 2.5% stops. Main experiment has no time exit, with a separate 20-session control. |
+| staged_trade(open, high, low, close, fill, initial_stop, settings) | Simulates partial exits and raises the remaining stop only on profit booking. Stops use actual booking prices, with tick rounding and gap execution. Unknown intrabar ordering uses stop-first handling. A labelled sensitivity assumes the low preceded an intraday target when the close stays above the newly raised stop. Gap-open stop changes still apply before the daily low. |
+| staged_symbol(symbol, frame, cfg, base, exits, setup) | Preserves each setup's entry eligibility and one-open-trade-per-stock rule. The initial planned stop is unchanged and staged targets reference actual fill. Limit-fill-day targets require the closing price to confirm their reachability. |
+| research/compare_staged_exits.py | Compares staged exits with prior 1.4 ATR exits on cached data for the current pullback and 14% consolidation. Exports trade legs, remaining fractions, closed results and open-position diagnostics. Rechecks the production baseline after experiments. |
+
+
+## Entry-window research
+
+| Function or file | Does |
+|---|---|
+| research/compare_entry_window.py | Compares 5- and 10-session limit-entry validity on the same cached prices. Entry remains 6% below the original surge close, stop 2.5%, target 1.4 ATR, holding limit 20 sessions after fill. |
+| window_backtest(features, cfg, sessions) | Uses an isolated config copy and the production backtest, adding entry_delay_sessions for early-versus-late-fill diagnostics. Does not change live config or saved plans. |
+| research/results/entry_window | Stores both trade sets, package summaries, period metrics, days-6-to-10 diagnostics and the unchanged-baseline check. |
+
+
+## Scan retention and permanent monthly outcomes
+
+| Function or table | Does |
+|---|---|
+| data.scan_retention_sessions | Keeps 100 saved trading sessions by default, including all signals in each session. |
+| closed_results(day, symbol, exit_month, net_return_pct, net_r) | Compact permanent completed simulated outcomes, keyed by signal session and stock to prevent double counting. Contains no price history. |
+| archive_closed(db, cfg) | Backfills completed retained plans on database access and records finalized outcomes before pruning. Repeated reads or rescans do not add duplicates. Corrected final outcomes replace the corresponding record. |
+| prune_finished(db) | Removes finalized plans outside retained scans after archiving. Unresolved older plans remain hidden from the table and are still refreshed. |
+| monthly_history(cfg) and GET /api/history/monthly | Report closed trades, wins, losses, breakeven, win/loss percentages, average winning/losing/net trade returns and total net R by exit month. Exclude unfilled/open trades and subtract configured round-trip costs. |
+| React MonthlyPerformance | Sortable monthly history with year filtering and CSV export. Monthly statistics persist independently of the 100-session detailed view. |
+
+Months without recorded closed trades have no row. The current month remains provisional.
+Historical outcomes deleted before this feature cannot be restored automatically. Simulated
+monthly trade averages are not actual broker portfolio performance or compounded account returns.

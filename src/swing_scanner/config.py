@@ -41,7 +41,7 @@ class Universe:
 class Data:
     history_years: int = 10
     batch_size: int = 50
-    scan_retention_sessions: int = 20
+    scan_retention_sessions: int = 100
 
 
 @dataclass(frozen=True)

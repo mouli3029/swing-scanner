@@ -17,7 +17,7 @@ require_market_uptrend = false # true: no signals while Nifty is below its 50-da
 [data]
 history_years = 10
 batch_size = 50               # tickers per Yahoo request
-scan_retention_sessions = 20  # rolling saved scans shown in signal history
+scan_retention_sessions = 100  # rolling saved scans shown in signal history
 
 [setups]
 # Which setups produce signals. Known: volume_surge, breakout, momentum, candle (this order is also the

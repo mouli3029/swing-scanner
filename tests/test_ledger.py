@@ -18,8 +18,9 @@ def test_rolling_database_and_outcomes(default_cfg):
                          "low": [99., 99., 99.], "close": [101., 105., 105.]},
                         index=pd.to_datetime(["2026-01-05", "2026-01-06", "2026-01-07"]))
     with patch.object(ledger, "download", return_value={"AAA.NS": bars}):
-        assert ledger.refresh_outcomes(cfg) == 2
+        assert ledger.refresh_outcomes(cfg) == 3  # includes the expired unresolved plan
     assert all(row["status"] == "target" for row in ledger.history(cfg))
+    assert ledger.monthly_history(cfg)["months"][0]["closed_trades"] == 3
     ledger.save_result(cfg, ScanResult(pd.Timestamp("2026-01-05"), True, pd.DataFrame([plan]), 1))
     assert ledger.history(cfg)[0]["status"] == "target"
 
