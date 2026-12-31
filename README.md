@@ -148,3 +148,23 @@ columns, formulas, change recipes). Coding agents start at [AGENTS.md](AGENTS.md
 | `app.py` | Streamlit web app |
 | `research/` | Scripts behind the formula search in FORMULA.md (own fast simulator) |
 | `data/` | Downloaded prices, saved scans, backtest output (not in git) |
+
+## Dashboard frontend development
+
+The React dashboard in `frontend/` uses strict TypeScript. The existing Python
+API and trading engine remain separate.
+
+```sh
+cd frontend
+npm ci
+npm run dev
+npm run check    # Type checking, unit tests and formatting
+npm run format   # Format source code
+npm run build    # Type check and build production assets
+```
+
+Use Node.js 22.18 or later to run the TypeScript unit tests. API contracts live in
+`src/types.ts`, HTTP transport in `src/api.ts`, and pure portfolio and chart
+calculations in `src/data.ts` and `src/chartData.ts`. React views and shared
+components use `.tsx` files. Vite builds the source for deployment; the repository
+stores readable source rather than generated bundles.
